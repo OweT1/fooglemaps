@@ -21,3 +21,8 @@ backend-telepromos:
 
 frontend:
   cd frontend/fooglemaps && npm install && npm run dev
+
+frontend-telepromos:
+  cd frontend/telepromos && npm install && npm run dev
+
+miniapp: frontend-telepromos

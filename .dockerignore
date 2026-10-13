@@ -1,0 +1,11 @@
+.git
+.gitignore
+.env
+**.venv
+**/node_modules
+**/__pycache__
+*.pyc
+frontend/telepromos/dist
+frontend/fooglemaps/dist
+notebooks
+docs

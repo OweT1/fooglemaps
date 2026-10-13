@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     telegram_app_url: str = "http://localhost:5174"
     telegram_initdata_max_age_seconds: int = 86400
     telepromos_cors_origin: str = "http://localhost:5174"
+    telepromos_serve_frontend: bool = False
+    telepromos_frontend_dist: str = ""
 
     postgres_url: str | None = None
     postgres_user: str | None = None
@@ -45,7 +47,10 @@ class Settings(BaseSettings):
     @property
     def database_url(self) -> str:
         if self.postgres_url:
-            return self.postgres_url
+            url = self.postgres_url
+            if url.startswith("postgres://") and "+asyncpg" not in url:
+                url = url.replace("postgres://", "postgresql+asyncpg://", 1)
+            return url
         if not (self.postgres_user and self.postgres_password and self.postgres_db):
             raise ValueError(
                 "Please set either 'POSTGRES_URL' or the respective 'POSTGRES' environmental variables."

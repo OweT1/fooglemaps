@@ -23,7 +23,7 @@ _geom_as_geometry = cast(
 )
 
 
-@router.get("/", response_model=GeoJSONFeatureCollection)
+@router.get("", response_model=GeoJSONFeatureCollection)
 async def list_deals(
     active_only: bool = Query(True),
     bbox: str = Query(None, description="minLng,minLat,maxLng,maxLat"),
@@ -113,10 +113,14 @@ async def list_deals(
 
 @router.get("/{deal_id}", response_model=DealDetail)
 async def get_deal(deal_id: str, session: AsyncSession = Depends(get_db_session)):
+    try:
+        deal_uuid = UUID(deal_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Deal not found")
     result = await session.execute(
         select(Deal, DealPost.shortcode)
         .outerjoin(DealPost, DealPost.id == Deal.source_post_id)
-        .where(Deal.id == UUID(deal_id))
+        .where(Deal.id == deal_uuid)
     )
     row = result.first()
     if not row:

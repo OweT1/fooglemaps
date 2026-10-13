@@ -48,9 +48,13 @@ just frontend         # Term 2 — app at http://localhost:5173
 #### TelePromos
 
 ```bash
-just backend-telepromos  # Term 1 — API at http://localhost:8001
-# Term 2 — frontend/telepromos mini app (scaffolded in a later phase)
+just backend-telepromos   # Term 1 — API at http://localhost:8001
+just miniapp              # Term 2 — Mini App dev server at http://localhost:5174
 ```
+
+Browse the Mini App in a normal browser with `http://localhost:5174/#/deals?dev=1`
+(fixture data, no Telegram needed). Inside Telegram, the init data is attached
+to every API request automatically.
 
 ## Project structure
 
@@ -72,16 +76,22 @@ fooglemaps/
 │   │   ├── routers/          # auth, settings, posts, creators, places, cuisines
 │   │   └── services/         # ingestor, extractor, cuisines
 │   ├── telepromos/           # TelePromos FastAPI app (Telegram Mini App backend)
-│   │   ├── main.py           # app, lifespan, CORS (localhost:5174), routers
+│   │   ├── main.py           # app, lifespan (ingestion + webhook sync), CORS, routers
 │   │   ├── schemas.py        # Deal + GeoJSON response models
 │   │   ├── models/           # deal_sources, deal_posts, deals, telegram_users
-│   │   └── routers/          # deals (list + detail)
+│   │   ├── bot.py            # WebApp launcher + /start deep-link handling
+│   │   ├── notifier.py       # batched/rate-limited deal notifications
+│   │   ├── telegram_auth.py  # initData HMAC validation + current-user dependency
+│   │   ├── services/         # deals extractor (LLM) + ingestor
+│   │   └── routers/          # deals, refresh, me, telegram (webhook)
 │   ├── alembic/              # Database migrations
 │   ├── pyproject.toml
 │   └── alembic.ini
 ├── frontend/
 │   ├── fooglemaps/           # React + Vite web app (src/, index.html, configs)
-│   └── telepromos/           # Telegram Mini App (planned — React + Vite + Leaflet)
+│   └── telepromos/           # Telegram Mini App (React + Vite + Leaflet)
+├── Dockerfile               # TelePromos production image (frontend + backend)
+├── fly.toml                # Fly.io deployment config
 ├── docker-compose.yml       # PostgreSQL + PostGIS service
 └── .env.example
 ```
@@ -99,3 +109,44 @@ fooglemaps/
 | `cd backend && uv run uvicorn telepromos.main:app --reload --port 8001` | Start TelePromos backend dev server |
 | `cd frontend/fooglemaps && npm run dev`                | Start frontend dev server     |
 | `cd frontend/fooglemaps && npm run build`              | Build frontend for production |
+
+## Deploying TelePromos to Fly.io
+
+TelePromos ships in one image: the Node build of the Mini App plus the FastAPI
+backend, which serves the built `dist/` at `/` and the API/webhook on `/api/*`.
+When deployed, the app points the bot webhook at `https://<app>/telegram/webhook`
+and sets the Mini App chat-menu button on startup (see `sync_telegram_bot`).
+
+Prerequisites: [flyctl](https://fly.io/docs/flyctl/), a Fly account, a
+[BotFather Mini App](https://core.telegram.org/bots/webapps) registration.
+
+```bash
+# 1. Database — Fly managed Postgres (enable PostGIS)
+fly postgres create --name telepromos-db
+fly postgres attach telepromos-db
+
+# 2. App + secrets
+fly launch --copy-config --no-deploy
+fly secrets set \
+  TELEGRAM_BOT_TOKEN=... \
+  TELEGRAM_WEBHOOK_SECRET=... \
+  TELEGRAM_APP_URL=https://telepromos.fly.dev \
+  INSTAGRAM_DEAL_CREATORS=sgdealsandfreebies \
+  OPENROUTER_API_KEY=... \
+  GOOGLE_MAPS_API_KEY=...
+fly deploy
+
+# 3. Point the bot at the deployment (also done automatically at startup)
+curl -s "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/setWebhook?url=https://telepromos.fly.dev/telegram/webhook"
+```
+
+Notes:
+
+- `fly postgres attach` sets `DATABASE_URL=postgres://…`. TelePromos
+  auto-converts it to the `postgresql+asyncpg://…` scheme SQLAlchemy expects.
+- Enable PostGIS on the Fly Postgres instance (e.g. via `fly postgres connect`
+  as the `postgres` superuser: `CREATE EXTENSION IF NOT EXISTS postgis;`), then
+  run `just backend` once locally or wire `alembic upgrade head` into the
+  deployment if Fly Postgres is the primary database.
+- The FoogleMaps web app stays local-only for now; a `/fooglemaps/` gateway
+  mount can be added later if you want it public.

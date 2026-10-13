@@ -1,10 +1,12 @@
 import asyncio
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import commons.logger  # noqa: F401  (configures loguru)
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from loguru import logger
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from commons import settings
 from commons.db import get_session_factory, close_session_factory
 from commons.instagram import close_instagram_client
+from telepromos.bot import get_bot
 from telepromos.models import Deal, DealSource
 from telepromos.notifier import notify_new_deals
 from telepromos.routers import deals_router, me_router, refresh_router, telegram_router
@@ -20,6 +23,25 @@ from telepromos.services import ingest_source_posts, sync_deal_sources_from_conf
 poll_interval_minutes = settings.poll_interval_minutes
 posts_per_creator = settings.posts_per_creator
 _scheduler_task = None
+
+
+async def sync_telegram_bot() -> None:
+    """Point the bot webhook at this deployment and set the Mini App menu button."""
+    if not settings.telegram_app_url.startswith("https://"):
+        logger.info("Skipping bot webhook sync (TELEGRAM_APP_URL is not https)")
+        return
+    bot = get_bot()
+    try:
+        ok = await bot.set_webhook(
+            f"{settings.telegram_app_url}/telegram/webhook",
+            secret_token=settings.telegram_webhook_secret,
+            allowed_updates=["message"],
+        )
+        if ok:
+            await bot.set_chat_menu_button()
+            logger.info("Bot webhook + chat menu button synced to {}", settings.telegram_app_url)
+    except Exception as e:
+        logger.error("Bot webhook sync failed: {}", e)
 
 
 async def deals_ingestion_loop() -> None:
@@ -54,6 +76,7 @@ async def lifespan(app: FastAPI):
     logger.info("Starting up TelePromos server")
     await get_session_factory()
     _scheduler_task = asyncio.create_task(deals_ingestion_loop())
+    await sync_telegram_bot()
     yield
     logger.info("Shutting down TelePromos server")
     if _scheduler_task and not _scheduler_task.done():
@@ -100,13 +123,25 @@ app.include_router(me_router)
 app.include_router(refresh_router, prefix="/api/refresh")
 app.include_router(telegram_router)
 
+if not settings.telepromos_serve_frontend:
 
-@app.get("/", include_in_schema=False)
-async def root():
-    return RedirectResponse("/docs")
+    @app.get("/", include_in_schema=False)
+    async def root():
+        return RedirectResponse("/docs")
 
 
 @app.get("/health")
 async def health():
     logger.debug("TelePromos health check requested")
     return {"status": "ok"}
+
+
+if settings.telepromos_serve_frontend:
+    dist_dir = Path(settings.telepromos_frontend_dist or "frontend/telepromos/dist")
+    if dist_dir.is_dir():
+        app.mount("/", StaticFiles(directory=dist_dir, html=True), name="frontend")
+        logger.info("Serving TelePromos Mini App frontend from {}", dist_dir)
+    else:
+        logger.warning(
+            "TELEPROMOS_SERVE_FRONTEND is true but {} does not exist", dist_dir
+        )

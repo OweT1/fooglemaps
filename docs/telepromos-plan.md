@@ -114,7 +114,7 @@ Verification: `uv sync`, `uv run` import of `fooglemaps.main` (12 routes), `alem
 - Verification: HMAC unit tests with known-good vectors; webhook against
   ngrok/Cloudflare Tunnel
 
-### 5. `frontend/telepromos` — the Mini App
+### 5. `frontend/telepromos` — the Mini App — DONE
 
 - React 18 + Vite (port 5174, proxy `/api` → 8001) + Tailwind (reuse token/theme
   approach from fooglemaps) + `HashRouter`
@@ -132,23 +132,26 @@ Verification: `uv sync`, `uv run` import of `fooglemaps.main` (12 routes), `alem
 - Verification: Telegram test environment (allows HTTP/IP for dev) or tunnel;
   desktop webview inspector + `?eruda=1` on mobile
 
-### 6. Fly.io deployment
+### 6. Fly.io deployment — DONE (scaffolding; live deploy = user step)
 
-- Multi-stage `Dockerfile`: Node builds the telepromos frontend → `uv sync` →
-  runtime image; the `telepromos` FastAPI app serves its `dist/` at `/` plus the
-  API and bot webhook
+- Multi-stage `Dockerfile` (repo root): Node builds the telepromos frontend →
+  `uv sync --frozen` → runtime image; the `telepromos` FastAPI app serves its
+  `dist/` at `/` (enabled via `TELEPROMOS_SERVE_FRONTEND`) plus the API and webhook
 - `fly.toml` + `fly secrets set TELEGRAM_BOT_TOKEN=… GOOGLE_MAPS_API_KEY=…` etc.;
   Fly managed Postgres (enable PostGIS) — or fall back to an external host if
   PostGIS is unavailable
-- `setWebhook` to `https://<app>.fly.dev/telegram/webhook`
+- `setWebhook` + `setChatMenuButton` run automatically at startup when
+  `TELEGRAM_APP_URL` is https (see `sync_telegram_bot`); `POSTGRES_URL` is
+  auto-normalized to `postgresql+asyncpg://`
+- Deploy steps are documented in README (bot webhook, PostGIS enable, migrations)
 - The fooglemaps backend/web app remain local-only for now; if we later want them
   public, add the `gateway` step (mount `fooglemaps` at `/fooglemaps/` with a
   Vite `base` + prefixed API calls)
 
-### 7. Docs + Justfile polish
+### 7. Docs + Justfile polish — DONE
 
-- Tasks: `backend-fooglemaps`, `backend-telepromos`, `frontend-fooglemaps`,
-  `frontend-telepromos`, `miniapp`; README updates
+- `frontend-telepromos` + `miniapp` Justfile recipes; `?eruda=1` debug toggle;
+  README updates (Mini App run instructions, project structure, Fly deploy guide)
 
 ## Risks
 
