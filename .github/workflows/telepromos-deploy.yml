@@ -1,0 +1,23 @@
+name: Deploy TelePromos
+
+on:
+  push:
+    branches: [main, master, refactor/add-new-project]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.ORACLE_HOST }}
+          username: ${{ secrets.ORACLE_USER || 'ubuntu' }}
+          key: ${{ secrets.ORACLE_SSH_KEY }}
+          script: |
+            cd ~/fooglemaps
+            git pull --ff-only
+            docker compose -f docker-compose.deploy.yml up -d --build

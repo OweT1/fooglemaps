@@ -91,8 +91,9 @@ fooglemaps/
 │   ├── fooglemaps/           # React + Vite web app (src/, index.html, configs)
 │   └── telepromos/           # Telegram Mini App (React + Vite + Leaflet)
 ├── Dockerfile               # TelePromos production image (frontend + backend)
-├── fly.toml                # Fly.io deployment config
-├── docker-compose.yml       # PostgreSQL + PostGIS service
+├── docker-compose.yml       # PostgreSQL + PostGIS service (dev)
+├── docker-compose.deploy.yml# Full production stack (PostGIS + app + Caddy HTTPS)
+├── deploy/                  # Caddyfile for the reverse proxy
 └── .env.example
 ```
 
@@ -110,43 +111,51 @@ fooglemaps/
 | `cd frontend/fooglemaps && npm run dev`                | Start frontend dev server     |
 | `cd frontend/fooglemaps && npm run build`              | Build frontend for production |
 
-## Deploying TelePromos to Fly.io
+## Deploying TelePromos
 
 TelePromos ships in one image: the Node build of the Mini App plus the FastAPI
 backend, which serves the built `dist/` at `/` and the API/webhook on `/api/*`.
-When deployed, the app points the bot webhook at `https://<app>/telegram/webhook`
+When deployed, the app points the bot webhook at `https://<domain>/telegram/webhook`
 and sets the Mini App chat-menu button on startup (see `sync_telegram_bot`).
 
-Prerequisites: [flyctl](https://fly.io/docs/flyctl/), a Fly account, a
+The stack runs on any Docker host; the intended free setup is an
+**Oracle Cloud Always Free VM** (`docker-compose.deploy.yml`: PostGIS + app +
+Caddy auto-HTTPS), deployed from CI with **GitHub Actions**.
+
+Prerequisites: an [Oracle Cloud Always Free](https://www.oracle.com/cloud/free/)
+VM (ARM, any region), a DNS name pointing at its public IP (a free duckdns.org
+subdomain works — Telegram requires HTTPS), and a
 [BotFather Mini App](https://core.telegram.org/bots/webapps) registration.
 
+### 1. One-time VM setup
+
 ```bash
-# 1. Database — Fly managed Postgres (enable PostGIS)
-fly postgres create --name telepromos-db
-fly postgres attach telepromos-db
-
-# 2. App + secrets
-fly launch --copy-config --no-deploy
-fly secrets set \
-  TELEGRAM_BOT_TOKEN=... \
-  TELEGRAM_WEBHOOK_SECRET=... \
-  TELEGRAM_APP_URL=https://telepromos.fly.dev \
-  INSTAGRAM_DEAL_CREATORS=sgdealsandfreebies \
-  OPENROUTER_API_KEY=... \
-  GOOGLE_MAPS_API_KEY=...
-fly deploy
-
-# 3. Point the bot at the deployment (also done automatically at startup)
-curl -s "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/setWebhook?url=https://telepromos.fly.dev/telegram/webhook"
+# On the VM: clone the repo and create the production env
+git clone <this-repo> ~/fooglemaps && cd ~/fooglemaps
+cp .env.example .env   # fill POSTGRES_*, TELEGRAM_*, OPENROUTER_API_KEY,
+                       # INSTAGRAM_DEAL_CREATORS, TELEPROMOS_DOMAIN=<your-dns>
+# Expose the stack (PostGIS stays internal; only 80/443 are public)
+docker compose -f docker-compose.deploy.yml up -d --build
+# Apply migrations
+docker compose -f docker-compose.deploy.yml exec telepromos uv run alembic upgrade head
 ```
 
-Notes:
+### 2. GitHub Actions deploy
 
-- `fly postgres attach` sets `DATABASE_URL=postgres://…`. TelePromos
-  auto-converts it to the `postgresql+asyncpg://…` scheme SQLAlchemy expects.
-- Enable PostGIS on the Fly Postgres instance (e.g. via `fly postgres connect`
-  as the `postgres` superuser: `CREATE EXTENSION IF NOT EXISTS postgis;`), then
-  run `just backend` once locally or wire `alembic upgrade head` into the
-  deployment if Fly Postgres is the primary database.
-- The FoogleMaps web app stays local-only for now; a `/fooglemaps/` gateway
-  mount can be added later if you want it public.
+Set these repository secrets, then push (the workflow runs on every push):
+
+| Secret | Value |
+| ------ | ----- |
+| `ORACLE_HOST` | VM public IP or DNS name |
+| `ORACLE_USER` | SSH user (defaults to `ubuntu` if unset) |
+| `ORACLE_SSH_KEY` | Private SSH key able to log into the VM |
+
+Pushing to `main` (or `master`/`refactor/add-new-project`) then does
+`git pull && docker compose -f docker-compose.deploy.yml up -d --build`
+over SSH. To also run the deals-ingestion cron from CI every 30 minutes
+(as a backup to the in-app loop), set the repository *variable*
+`TELEPROMOS_APP_URL=https://<your-domain>` (see
+`.github/workflows/telepromos-ingest.yml`).
+
+The FoogleMaps web app stays local-only for now; a `/fooglemaps/` gateway
+mount can be added later if you want it public.
