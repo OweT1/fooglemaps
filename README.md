@@ -140,6 +140,12 @@ docker compose -f docker-compose.deploy.yml up -d --build
 docker compose -f docker-compose.deploy.yml exec telepromos uv run alembic upgrade head
 ```
 
+`deploy/cloud-init.sh` automates the base setup (installs Docker, clones the
+repo, seeds `.env`) — paste it into Oracle Cloud's **Add cloud-init** field when
+creating the instance, or run it over SSH. After it finishes, edit
+`~/fooglemaps/.env` (secrets + `TELEPROMOS_DOMAIN`), then run the two
+`docker compose` commands above.
+
 ### 2. GitHub Actions deploy
 
 Set these repository secrets, then push (the workflow runs on every push):
