@@ -17,7 +17,7 @@ from commons.instagram import close_instagram_client
 from telepromos.bot import get_bot
 from telepromos.models import Deal, DealSource
 from telepromos.notifier import notify_new_deals
-from telepromos.routers import deals_router, me_router, refresh_router, telegram_router
+from telepromos.routers import admin_router, deals_router, me_router, refresh_router, telegram_router
 from telepromos.services import ingest_source_posts, sync_deal_sources_from_config
 
 poll_interval_minutes = settings.poll_interval_minutes
@@ -89,19 +89,29 @@ async def lifespan(app: FastAPI):
     await close_session_factory()
 
 
+_docs_url = "/api/docs" if settings.telepromos_serve_frontend else "/docs"
+_redoc_url = "/api/redoc" if settings.telepromos_serve_frontend else "/redoc"
+_openapi_url = "/api/openapi.json" if settings.telepromos_serve_frontend else "/openapi.json"
+
 app = FastAPI(
     title="TelePromos API",
     version="0.1.0",
     lifespan=lifespan,
+    docs_url=_docs_url,
+    redoc_url=_redoc_url,
+    openapi_url=_openapi_url,
     description=(
         "Backend for TelePromos, the Telegram Mini App for Singapore food deals. "
         "Deals are scraped from Instagram via instagrapi, extracted with an LLM, "
         "and geocoded to PostGIS points.\n\n"
-        "Interactive docs: [/docs](/docs) (Swagger UI) and [/redoc](/redoc)."
+        "Interactive docs: [/api/docs](/api/docs) (Swagger UI) and [/api/redoc](/api/redoc) when frontend is served."
     ),
     openapi_tags=[
         {"name": "deals", "description": "Food deals listing and detail (GeoJSON for the map)."},
         {"name": "refresh", "description": "Manual ingestion trigger for deal sources."},
+        {"name": "admin", "description": "Read-only DB inspection endpoints (X-Admin-Secret required)."},
+        {"name": "me", "description": "Telegram-authenticated user endpoints."},
+        {"name": "telegram", "description": "Telegram bot webhook."},
     ],
     swagger_ui_parameters={
         "docExpansion": "none",
@@ -121,6 +131,7 @@ app.add_middleware(
 app.include_router(deals_router, prefix="/api/deals")
 app.include_router(me_router)
 app.include_router(refresh_router, prefix="/api/refresh")
+app.include_router(admin_router)
 app.include_router(telegram_router)
 
 if not settings.telepromos_serve_frontend:
@@ -136,9 +147,18 @@ async def health():
     return {"status": "ok"}
 
 
+@app.get("/docs", include_in_schema=False)
+async def docs_redirect():
+    return RedirectResponse("/api/docs")
+
+
 if settings.telepromos_serve_frontend:
     dist_dir = Path(settings.telepromos_frontend_dist or "frontend/telepromos/dist")
     if dist_dir.is_dir():
+        # Serve API docs under /api/* so the SPA can own /
+        app.docs_url = "/api/docs"
+        app.redoc_url = "/api/redoc"
+        app.openapi_url = "/api/openapi.json"
         app.mount("/", StaticFiles(directory=dist_dir, html=True), name="frontend")
         logger.info("Serving TelePromos Mini App frontend from {}", dist_dir)
     else:
