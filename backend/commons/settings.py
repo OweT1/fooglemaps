@@ -1,5 +1,6 @@
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -48,8 +49,12 @@ class Settings(BaseSettings):
     def database_url(self) -> str:
         if self.postgres_url:
             url = self.postgres_url
-            if url.startswith("postgres://") and "+asyncpg" not in url:
-                url = url.replace("postgres://", "postgresql+asyncpg://", 1)
+            if url.startswith("postgres://"):
+                url = "postgresql://" + url[len("postgres://"):]
+            if url.startswith("postgresql://"):
+                url = "postgresql+asyncpg://" + url[len("postgresql://"):]
+            if url.startswith("postgresql+asyncpg://"):
+                url = self._normalize_asyncpg_url(url)
             return url
         if not (self.postgres_user and self.postgres_password and self.postgres_db):
             raise ValueError(
@@ -59,6 +64,18 @@ class Settings(BaseSettings):
             f"postgresql+asyncpg://{self.postgres_user}:{self.postgres_password}"
             f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
         )
+
+    @staticmethod
+    def _normalize_asyncpg_url(url: str) -> str:
+        parts = urlsplit(url)
+        query = dict(parse_qsl(parts.query, keep_blank_values=True))
+        sslmode = query.pop("sslmode", None)
+        if sslmode and "ssl" not in query:
+            query["ssl"] = "disable" if sslmode == "disable" else "require"
+        # libpq-only params not accepted by asyncpg.connect()
+        for key in ("channel_binding", "target_session_attrs", "gssencmode", "krbsrvname"):
+            query.pop(key, None)
+        return urlunsplit(parts._replace(query=urlencode(query)))
 
 
 @lru_cache

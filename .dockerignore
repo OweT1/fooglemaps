@@ -1,6 +1,7 @@
 .git
 .gitignore
 .env
+.env.*.local
 **.venv
 **/node_modules
 **/__pycache__

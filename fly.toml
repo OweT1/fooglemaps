@@ -1,0 +1,35 @@
+# Fly.io config for TelePromos (FastAPI + built Mini App frontend).
+# Deploy with: ./deploy/fly-deploy.sh  (or see README "Deploying with Fly.io")
+
+app = "telepromos"
+primary_region = "sin"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[deploy]
+  release_command = "sh -lc 'cd /app/backend && uv run alembic upgrade head'"
+
+[env]
+  PORT = "8080"
+  TELEPROMOS_SERVE_FRONTEND = "true"
+  # Set TELEGRAM_APP_URL / TELEPROMOS_CORS_ORIGIN to your real Fly URL via secrets or env.
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 1
+  processes = ["app"]
+
+  [[http_service.checks]]
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "30s"
+    method = "GET"
+    path = "/health"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

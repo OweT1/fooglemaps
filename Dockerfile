@@ -19,4 +19,4 @@ ENV PYTHONUNBUFFERED=1 \
 
 EXPOSE 8080
 WORKDIR /app/backend
-CMD ["uv", "run", "uvicorn", "telepromos.main:app", "--host", "0.0.0.0", "--port", "8080"]
+CMD ["sh", "-lc", "uv run uvicorn telepromos.main:app --host 0.0.0.0 --port ${PORT:-8080}"]

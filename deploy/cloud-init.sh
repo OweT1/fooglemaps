@@ -52,12 +52,12 @@ if [ ! -d "$REPO_DIR/.git" ]; then
 fi
 
 # ---- seed env file (fill secrets manually before starting the stack) ----
-if [ ! -f "$REPO_DIR/.env" ]; then
+if [ ! -f "$REPO_DIR/.env" ] && [ -f "$REPO_DIR/.env.example" ]; then
   cp "$REPO_DIR/.env.example" "$REPO_DIR/.env"
   log "created $REPO_DIR/.env from .env.example — EDIT IT before docker compose up"
 fi
 
 log "done. next steps:"
-log "  ssh in, edit $REPO_DIR/.env (secrets + TELEPROMOS_DOMAIN)"
+log "  ssh in, edit $REPO_DIR/.env (set shared + TelePromos values)"
 log "  cd $REPO_DIR && docker compose -f docker-compose.deploy.yml up -d --build"
 log "  docker compose -f docker-compose.deploy.yml exec telepromos uv run alembic upgrade head"

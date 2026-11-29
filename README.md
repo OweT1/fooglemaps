@@ -14,7 +14,7 @@
 cp .env.example .env
 ```
 
-Fill in the values in `.env` — see `.env.example` for all required keys.
+Fill in `.env` - it’s a single file with sections for shared, FoogleMaps, and TelePromos values.
 
 | Variable                                                | How to get it                                                                                                                                                                                                                     |
 | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -115,53 +115,61 @@ fooglemaps/
 
 TelePromos ships in one image: the Node build of the Mini App plus the FastAPI
 backend, which serves the built `dist/` at `/` and the API/webhook on `/api/*`.
-When deployed, the app points the bot webhook at `https://<domain>/telegram/webhook`
-and sets the Mini App chat-menu button on startup (see `sync_telegram_bot`).
+On startup it syncs the Telegram webhook to `TELEGRAM_APP_URL/telegram/webhook`
+and sets the Mini App chat-menu button (see `sync_telegram_bot`).
 
-The stack runs on any Docker host; the intended free setup is an
-**Oracle Cloud Always Free VM** (`docker-compose.deploy.yml`: PostGIS + app +
-Caddy auto-HTTPS), deployed from CI with **GitHub Actions**.
+### Option A: Fly.io (recommended quick deploy)
 
-Prerequisites: an [Oracle Cloud Always Free](https://www.oracle.com/cloud/free/)
-VM (ARM, any region), a DNS name pointing at its public IP (a free duckdns.org
-subdomain works — Telegram requires HTTPS), and a
-[BotFather Mini App](https://core.telegram.org/bots/webapps) registration.
-
-### 1. One-time VM setup
+Uses the existing `Dockerfile` and `fly.toml`. You need a Postgres/PostGIS
+database reachable from Fly (e.g. Fly Postgres with PostGIS enabled, or an
+external managed Postgres).
 
 ```bash
-# On the VM: clone the repo and create the production env
+# 1) Install flyctl and log in
+# 2) Run the guided deploy script
+./deploy/fly-deploy.sh
+```
+
+Or manually:
+
+```bash
+flyctl apps create telepromos
+flyctl secrets set -a telepromos \
+  POSTGRES_URL="postgresql+asyncpg://USER:PASSWORD@HOST:5432/DB" \
+  TELEGRAM_BOT_TOKEN="..." \
+  TELEGRAM_WEBHOOK_SECRET="..." \
+  TELEGRAM_APP_URL="https://telepromos.fly.dev" \
+  TELEPROMOS_CORS_ORIGIN="https://telepromos.fly.dev" \
+  INSTAGRAM_DEAL_CREATORS="creator1,creator2" \
+  OPENROUTER_API_KEY="..."
+flyctl deploy -a telepromos -c fly.toml --remote-only
+```
+
+`fly.toml` runs `alembic upgrade head` as a release command. Verify with
+`https://telepromos.fly.dev/health`.
+
+For CI deploys, add `FLY_API_TOKEN` repo secret and use
+`.github/workflows/telepromos-fly-deploy.yml` (push to main/master or manual
+dispatch). Optional repo variable: `FLY_APP`.
+
+### Option B: Oracle Cloud Always Free VM (Docker Compose)
+
+The full stack (`docker-compose.deploy.yml`: PostGIS + app + Caddy auto-HTTPS)
+runs on any Docker host.
+
+```bash
+# On the VM
 git clone <this-repo> ~/fooglemaps && cd ~/fooglemaps
-cp .env.example .env   # fill POSTGRES_*, TELEGRAM_*, OPENROUTER_API_KEY,
-                       # INSTAGRAM_DEAL_CREATORS, TELEPROMOS_DOMAIN=<your-dns>
-# Expose the stack (PostGIS stays internal; only 80/443 are public)
+cp .env.example .env
+# fill .env (POSTGRES_*, TELEGRAM_*, OPENROUTER_API_KEY,
+# INSTAGRAM_DEAL_CREATORS, TELEPROMOS_DOMAIN=<your-dns>)
 docker compose -f docker-compose.deploy.yml up -d --build
-# Apply migrations
 docker compose -f docker-compose.deploy.yml exec telepromos uv run alembic upgrade head
 ```
 
-`deploy/cloud-init.sh` automates the base setup (installs Docker, clones the
-repo, seeds `.env`) — paste it into Oracle Cloud's **Add cloud-init** field when
-creating the instance, or run it over SSH. After it finishes, edit
-`~/fooglemaps/.env` (secrets + `TELEPROMOS_DOMAIN`), then run the two
-`docker compose` commands above.
+`deploy/cloud-init.sh` automates base VM setup (Docker install, clone, seed
+`.env`). GitHub Actions deploy for this path:
+`.github/workflows/telepromos-deploy.yml` with secrets `ORACLE_HOST`,
+`ORACLE_USER`, `ORACLE_SSH_KEY`.
 
-### 2. GitHub Actions deploy
-
-Set these repository secrets, then push (the workflow runs on every push):
-
-| Secret | Value |
-| ------ | ----- |
-| `ORACLE_HOST` | VM public IP or DNS name |
-| `ORACLE_USER` | SSH user (defaults to `ubuntu` if unset) |
-| `ORACLE_SSH_KEY` | Private SSH key able to log into the VM |
-
-Pushing to `main` (or `master`/`refactor/add-new-project`) then does
-`git pull && docker compose -f docker-compose.deploy.yml up -d --build`
-over SSH. To also run the deals-ingestion cron from CI every 30 minutes
-(as a backup to the in-app loop), set the repository *variable*
-`TELEPROMOS_APP_URL=https://<your-domain>` (see
-`.github/workflows/telepromos-ingest.yml`).
-
-The FoogleMaps web app stays local-only for now; a `/fooglemaps/` gateway
-mount can be added later if you want it public.
+The FoogleMaps web app stays local-only for now.
