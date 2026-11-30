@@ -20,6 +20,7 @@ async def get_me(user: TelegramUser = Depends(get_current_telegram_user)):
         "username": user.username,
         "first_name": user.first_name,
         "notify_enabled": user.notify_enabled,
+        "is_admin": user.is_admin,
     }
 
 
