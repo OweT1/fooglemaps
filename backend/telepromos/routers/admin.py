@@ -34,6 +34,7 @@ class DealRow(BaseModel):
     id: str
     title: str
     venue_name: str
+    category: str = "others"
     address: Optional[str] = None
     discount_text: Optional[str] = None
     pct_off: Optional[int] = None
@@ -138,6 +139,7 @@ async def admin_deals(
             id=str(d.id),
             title=d.title,
             venue_name=d.venue_name,
+            category=d.category or "others",
             address=d.address,
             discount_text=d.discount_text,
             pct_off=d.pct_off,

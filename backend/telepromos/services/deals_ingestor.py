@@ -96,6 +96,7 @@ async def ingest_source_posts(source: DealSource, session: AsyncSession, posts_l
             title=title,
             description=deal_data.get("description"),
             venue_name=venue_name[:500],
+            category=deal_data.get("category") or "others",
             address=address,
             geom=geom,
             discount_text=deal_data.get("discount_text"),

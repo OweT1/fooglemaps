@@ -9,6 +9,7 @@ class DealDetail(BaseModel):
     title: str
     description: Optional[str] = None
     venue_name: str
+    category: str = "others"
     address: Optional[str] = None
     lat: Optional[float] = None
     lng: Optional[float] = None
@@ -26,6 +27,7 @@ class DealListRow(BaseModel):
     id: str
     title: str
     venue_name: str
+    category: str = "others"
     address: Optional[str] = None
     lat: Optional[float] = None
     lng: Optional[float] = None

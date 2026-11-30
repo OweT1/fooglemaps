@@ -19,6 +19,7 @@ class Deal(Base):
     title: Mapped[str] = mapped_column(String(500), nullable=False)
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     venue_name: Mapped[str] = mapped_column(String(500), nullable=False)
+    category: Mapped[str] = mapped_column(String(32), nullable=False, server_default="others")
     address: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     geom: Mapped[Optional[str]] = mapped_column(
         Geography(geometry_type="POINT", srid=4326), nullable=True

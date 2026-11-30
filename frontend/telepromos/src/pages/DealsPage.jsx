@@ -11,6 +11,18 @@ const FILTERS = [
   { key: "all", label: "All" },
 ];
 
+const SECTIONS = [
+  { key: "food", label: "Food" },
+  { key: "skincare", label: "Skincare" },
+  { key: "new_openings", label: "New Openings" },
+  { key: "others", label: "Others" },
+];
+
+function categoryOf(deal) {
+  const category = deal.category || "others";
+  return SECTIONS.some((section) => section.key === category) ? category : "others";
+}
+
 const SORTS = {
   active: [{ key: "ending", label: "Ending soon" }],
   upcoming: [
@@ -108,11 +120,34 @@ export default function DealsPage() {
       ) : null}
 
       {!loading && !error && visible.length > 0 ? (
-        <div className="flex flex-col gap-2 mt-3">
-          {visible.map((deal) => (
-            <DealCard key={deal.id} deal={deal} />
-          ))}
-        </div>
+        filter === "active" ? (
+          <div className="mt-3 flex flex-col gap-4">
+            {SECTIONS.map((section) => {
+              const sectionDeals = visible.filter(
+                (deal) => categoryOf(deal) === section.key,
+              );
+              if (sectionDeals.length === 0) return null;
+              return (
+                <section key={section.key}>
+                  <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-content-muted">
+                    {section.label}
+                  </h2>
+                  <div className="flex flex-col gap-2">
+                    {sectionDeals.map((deal) => (
+                      <DealCard key={deal.id} deal={deal} />
+                    ))}
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="flex flex-col gap-2 mt-3">
+            {visible.map((deal) => (
+              <DealCard key={deal.id} deal={deal} />
+            ))}
+          </div>
+        )
       ) : null}
     </div>
   );
