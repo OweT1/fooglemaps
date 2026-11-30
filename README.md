@@ -92,8 +92,8 @@ fooglemaps/
 │   └── telepromos/           # Telegram Mini App (React + Vite + Leaflet)
 ├── Dockerfile               # TelePromos production image (frontend + backend)
 ├── docker-compose.yml       # PostgreSQL + PostGIS service (dev)
-├── docker-compose.deploy.yml# Full production stack (PostGIS + app + Caddy HTTPS)
-├── deploy/                  # Caddyfile for the reverse proxy
+├── fly.toml                 # Fly.io app config
+├── deploy/                  # Fly deploy + migration helper scripts
 └── .env.example
 ```
 
@@ -118,7 +118,7 @@ backend, which serves the built `dist/` at `/` and the API/webhook on `/api/*`.
 On startup it syncs the Telegram webhook to `TELEGRAM_APP_URL/telegram/webhook`
 and sets the Mini App chat-menu button (see `sync_telegram_bot`).
 
-### Option A: Fly.io (recommended quick deploy)
+### Fly.io
 
 Uses the existing `Dockerfile` and `fly.toml`. You need a Postgres/PostGIS
 database reachable from Fly (e.g. Fly Postgres with PostGIS enabled, or an
@@ -151,25 +151,5 @@ flyctl deploy -a telepromos -c fly.toml --remote-only
 For CI deploys, add `FLY_API_TOKEN` repo secret and use
 `.github/workflows/telepromos-fly-deploy.yml` (push to main/master or manual
 dispatch). Optional repo variable: `FLY_APP`.
-
-### Option B: Oracle Cloud Always Free VM (Docker Compose)
-
-The full stack (`docker-compose.deploy.yml`: PostGIS + app + Caddy auto-HTTPS)
-runs on any Docker host.
-
-```bash
-# On the VM
-git clone <this-repo> ~/fooglemaps && cd ~/fooglemaps
-cp .env.example .env
-# fill .env (POSTGRES_*, TELEGRAM_*, OPENROUTER_API_KEY,
-# INSTAGRAM_DEAL_CREATORS, TELEPROMOS_DOMAIN=<your-dns>)
-docker compose -f docker-compose.deploy.yml up -d --build
-docker compose -f docker-compose.deploy.yml exec telepromos uv run alembic upgrade head
-```
-
-`deploy/cloud-init.sh` automates base VM setup (Docker install, clone, seed
-`.env`). GitHub Actions deploy for this path:
-`.github/workflows/telepromos-deploy.yml` with secrets `ORACLE_HOST`,
-`ORACLE_USER`, `ORACLE_SSH_KEY`.
 
 The FoogleMaps web app stays local-only for now.

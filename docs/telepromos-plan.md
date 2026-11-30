@@ -51,7 +51,7 @@ fooglemaps/
 | Area | Decision |
 |---|---|
 | Processes | Two FastAPI apps (`fooglemaps`, `telepromos`) sharing `commons/`; dev runs two uvicorn processes (8000, 8001) |
-| Production edge | One public service on the deploy VM: `caddy` (auto-HTTPS) → `telepromos` (serves Mini App + API + webhook); a future `gateway` can mount `fooglemaps` at `/fooglemaps/` |
+| Production edge | Fly.io HTTPS ingress → `telepromos` (serves Mini App + API + webhook); a future `gateway` can mount `fooglemaps` at `/fooglemaps/` |
 | Database | Single Postgres+PostGIS, single Alembic tree; telepromos tables added in migration `0005` |
 | Map in Mini App | Leaflet + OSM tiles via `react-leaflet` (no API key in WebView) |
 | Deal geocoding | Reuse Google Geocoding from `commons/geocoder.py` (server-side key) |
@@ -59,7 +59,7 @@ fooglemaps/
 | Bot | Lightweight httpx Bot API calls (no framework): `/start` + inline `web_app` button, `setChatMenuButton`, webhook with secret token |
 | Notifications | After deals ingestion → `sendMessage` to `telegram_users` with `notify_enabled` (rate-limited) |
 | Deals sources | `INSTAGRAM_DEAL_CREATORS` env → `deal_sources` table, polled independently of fooglemaps creators |
-| Deployment | Docker Compose stack (PostGIS + app + Caddy) on an **Oracle Cloud Always Free VM**, deployed from CI via **GitHub Actions** SSH; the existing fooglemaps web app stays **local-only for now** — the `/fooglemaps/` gateway mount is deferred |
+| Deployment | **Fly.io** (`fly.toml` + `Dockerfile`), deployed from CI via **GitHub Actions** using `FLY_API_TOKEN`; the existing fooglemaps web app stays **local-only for now** — the `/fooglemaps/` gateway mount is deferred |
 
 ## Phases
 
@@ -132,21 +132,21 @@ Verification: `uv sync`, `uv run` import of `fooglemaps.main` (12 routes), `alem
 - Verification: Telegram test environment (allows HTTP/IP for dev) or tunnel;
   desktop webview inspector + `?eruda=1` on mobile
 
-### 6. Deployment (Oracle Always Free VM + GitHub Actions) — DONE (scaffolding; live deploy = user step)
+### 6. Deployment (Fly.io + GitHub Actions) — DONE (scaffolding; live deploy = user step)
 
 - Multi-stage `Dockerfile` (repo root): Node builds the telepromos frontend →
   `uv sync --frozen` → runtime image; the `telepromos` FastAPI app serves its
   `dist/` at `/` (enabled via `TELEPROMOS_SERVE_FRONTEND`) plus the API and webhook
-- `docker-compose.deploy.yml` full stack: PostGIS (internal) + app + Caddy
-  auto-HTTPS reverse proxy (Telegram requires HTTPS; `TELEPROMOS_DOMAIN` is the
-  DNS name for the VM, e.g. a free duckdns subdomain)
-- `.github/workflows/telepromos-deploy.yml` — SSH into the VM on push, rebuild
-  the stack; `.github/workflows/telepromos-ingest.yml` — optional 30-min
+- `fly.toml` deploys the image to Fly.io with HTTPS ingress and a release
+  command that runs migrations; Postgres/PostGIS is provided by an external
+  managed database (`POSTGRES_URL` secret)
+- `.github/workflows/telepromos-fly-deploy.yml` — deploy on push via
+  `FLY_API_TOKEN`; `.github/workflows/telepromos-ingest.yml` — optional 30-min
   ingestion cron hitting `POST /api/refresh` (backup to the in-app loop)
 - `setWebhook` + `setChatMenuButton` run automatically at startup when
   `TELEGRAM_APP_URL` is https (see `sync_telegram_bot`); `POSTGRES_URL` is
   auto-normalized to `postgresql+asyncpg://`
-- Deploy steps are documented in README (VM setup, GH Actions secrets, migrations)
+- Deploy steps are documented in README (Fly secrets, GH Actions secrets, migrations)
 - The fooglemaps backend/web app remain local-only for now; if we later want them
   public, add the `gateway` step (mount `fooglemaps` at `/fooglemaps/` with a
   Vite `base` + prefixed API calls)
@@ -183,5 +183,5 @@ Required as we build:
 
 | Question | Answer |
 |---|---|
-| Production Postgres | **PostGIS in Docker Compose** on an Oracle Always Free VM |
+| Production Postgres | **External managed PostGIS** (set `POSTGRES_URL` in Fly secrets) |
 | fooglemaps web app on Fly | **Local-only for now**; only TelePromos deploys |
