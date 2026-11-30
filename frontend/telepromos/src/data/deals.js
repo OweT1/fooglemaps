@@ -103,6 +103,22 @@ export const FIXTURES = {
         source_post_id: "post-6",
       },
     },
+    {
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [103.8621, 1.2961] },
+      properties: {
+        id: "deal-7",
+        title: "25% off weekend brunch buffet",
+        venue_name: "The Coastal Settlement",
+        address: "Serangoon, Singapore",
+        discount_text: "25% off weekend brunch buffet, 11am-3pm",
+        pct_off: 25,
+        valid_from: daysFromNow(4),
+        valid_until: daysFromNow(18),
+        created_at: daysFromNow(-1),
+        source_post_id: "post-7",
+      },
+    },
   ],
 };
 
@@ -205,6 +221,23 @@ const DETAILS = {
     source_post_id: "post-6",
     source_post_url: "https://www.instagram.com/p/expl6/",
     created_at: daysFromNow(-3),
+  },
+  "deal-7": {
+    id: "deal-7",
+    title: "25% off weekend brunch buffet",
+    description: "The Coastal Settlement offers 25% off its weekend brunch buffet.",
+    venue_name: "The Coastal Settlement",
+    address: "Serangoon, Singapore",
+    lat: 1.2961,
+    lng: 103.8621,
+    discount_text: "25% off weekend brunch buffet, 11am-3pm",
+    pct_off: 25,
+    valid_from: daysFromNow(4),
+    valid_until: daysFromNow(18),
+    terms: "Weekends only. Reservation required.",
+    source_post_id: "post-7",
+    source_post_url: "https://www.instagram.com/p/expl7/",
+    created_at: daysFromNow(-1),
   },
 };
 

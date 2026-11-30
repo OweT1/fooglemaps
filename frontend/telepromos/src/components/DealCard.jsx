@@ -1,10 +1,16 @@
 import { Link } from "react-router-dom";
 import DealBadge from "./DealBadge";
-import { isDealActive, endsIn } from "../utils/deal";
+import { dealStatus, endsIn, startsIn } from "../utils/deal";
 
 export default function DealCard({ deal }) {
-  const active = isDealActive(deal);
-  const ending = endsIn(deal);
+  const status = dealStatus(deal);
+  const label =
+    status === "active"
+      ? endsIn(deal) ?? "ongoing"
+      : status === "upcoming"
+        ? startsIn(deal)
+        : "expired";
+  const tint = status === "active" ? "--color-success" : "--color-primary";
 
   return (
     <Link to={`/deal/${deal.id}`} className="deal-card">
@@ -12,6 +18,9 @@ export default function DealCard({ deal }) {
       <div className="flex-1 min-w-0">
         <h3 className="truncate text-sm font-semibold text-content">{deal.title}</h3>
         <p className="truncate text-xs text-content-secondary">{deal.venue_name}</p>
+        {status === "upcoming" && deal.discount_text ? (
+          <p className="truncate text-xs text-content-secondary">{deal.discount_text}</p>
+        ) : null}
         {deal.address ? (
           <p className="truncate text-xs text-content-muted">{deal.address}</p>
         ) : null}
@@ -20,11 +29,14 @@ export default function DealCard({ deal }) {
         <span
           className="text-[11px] font-medium px-2 py-0.5 rounded-md"
           style={{
-            color: active ? "var(--color-success)" : "var(--color-text-muted)",
-            background: active ? "color-mix(in srgb, var(--color-success) 12%, transparent)" : "transparent",
+            color: status === "expired" ? "var(--color-text-muted)" : `var(${tint})`,
+            background:
+              status === "expired"
+                ? "transparent"
+                : `color-mix(in srgb, var(${tint}) 12%, transparent)`,
           }}
         >
-          {active ? ending ?? "ongoing" : "expired"}
+          {label}
         </span>
       </div>
     </Link>

@@ -2,34 +2,50 @@ import { useMemo, useState } from "react";
 import { useDeals } from "../context/DealsContext";
 import DealCard from "../components/DealCard";
 import CenteredMessage from "../components/CenteredMessage";
-import { isDealActive, sortDeals } from "../utils/deal";
+import { dealStatus, sortDeals } from "../utils/deal";
 
 const FILTERS = [
   { key: "active", label: "Active" },
+  { key: "upcoming", label: "Upcoming" },
   { key: "expired", label: "Expired" },
   { key: "all", label: "All" },
 ];
 
-const SORTS = [
-  { key: "ending", label: "Ending soon" },
-  { key: "latest", label: "Latest" },
-];
+const SORTS = {
+  active: [{ key: "ending", label: "Ending soon" }],
+  upcoming: [
+    { key: "starting", label: "Starting soon" },
+    { key: "latest", label: "Latest" },
+  ],
+  expired: [
+    { key: "recent", label: "Recently expired" },
+    { key: "latest", label: "Latest" },
+  ],
+  all: [
+    { key: "ending", label: "Ending soon" },
+    { key: "latest", label: "Latest" },
+  ],
+};
 
 export default function DealsPage() {
   const { deals, loading, error, refresh } = useDeals();
   const [filter, setFilter] = useState("active");
   const [ordering, setOrdering] = useState("ending");
 
-  const visible = useMemo(() => {
-    const filtered = deals.filter((deal) => {
-      if (filter === "all") return true;
-      const active = isDealActive(deal);
-      return filter === "active" ? active : !active;
-    });
-    return sortDeals(filtered, ordering);
-  }, [deals, filter, ordering]);
+  const sorts = SORTS[filter];
+  const effectiveOrdering = sorts.some((s) => s.key === ordering) ? ordering : sorts[0].key;
 
-  const activeCount = useMemo(() => deals.filter(isDealActive).length, [deals]);
+  const visible = useMemo(() => {
+    const filtered = deals.filter(
+      (deal) => filter === "all" || dealStatus(deal) === filter,
+    );
+    return sortDeals(filtered, effectiveOrdering);
+  }, [deals, filter, effectiveOrdering]);
+
+  const activeCount = useMemo(
+    () => deals.filter((deal) => dealStatus(deal) === "active").length,
+    [deals],
+  );
 
   return (
     <div className="px-4 pt-4 pb-6">
@@ -38,7 +54,7 @@ export default function DealsPage() {
         {!loading ? <span className="text-xs text-content-muted">{activeCount} active</span> : null}
       </header>
 
-      <div className="segmented mb-3">
+      <div className="segmented segmented-compact mb-3">
         {FILTERS.map((f) => (
           <button
             key={f.key}
@@ -51,19 +67,27 @@ export default function DealsPage() {
       </div>
 
       <div className="flex items-center justify-end mb-3">
-        <div className="inline-flex rounded-lg bg-surface-tertiary p-0.5">
-          {SORTS.map((s) => (
-            <button
-              key={s.key}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-medium ${
-                ordering === s.key ? "bg-card text-content shadow-sm" : "text-content-secondary"
-              }`}
-              onClick={() => setOrdering(s.key)}
-            >
-              {s.label}
-            </button>
-          ))}
-        </div>
+        {sorts.length === 1 ? (
+          <span className="text-[11px] text-content-muted">
+            Sorted by {sorts[0].label.toLowerCase()}
+          </span>
+        ) : (
+          <div className="inline-flex rounded-lg bg-surface-tertiary p-0.5">
+            {sorts.map((s) => (
+              <button
+                key={s.key}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-medium ${
+                  effectiveOrdering === s.key
+                    ? "bg-card text-content shadow-sm"
+                    : "text-content-secondary"
+                }`}
+                onClick={() => setOrdering(s.key)}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {loading ? <CenteredMessage text="Loading deals..." /> : null}

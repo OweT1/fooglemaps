@@ -4,7 +4,7 @@ import { apiFetch, isDevMode } from "../api";
 import DealBadge from "../components/DealBadge";
 import CenteredMessage from "../components/CenteredMessage";
 import { useDeals } from "../context/DealsContext";
-import { dealDuration, isDealActive } from "../utils/deal";
+import { dealDuration, dealStatus, startsIn } from "../utils/deal";
 import { openExternal, useBackButton } from "../telegram/webApp";
 
 export default function DealDetailPage() {
@@ -62,7 +62,10 @@ export default function DealDetailPage() {
     );
   }
 
-  const active = isDealActive(deal);
+  const status = dealStatus(deal);
+  const statusLabel =
+    status === "active" ? "Active" : status === "upcoming" ? startsIn(deal) : "Expired";
+  const tint = status === "active" ? "--color-success" : "--color-primary";
 
   return (
     <div className="px-4 pt-4 pb-8">
@@ -88,13 +91,14 @@ export default function DealDetailPage() {
         <span
           className="inline-flex self-start text-xs font-medium px-2.5 py-1 rounded-md"
           style={{
-            color: active ? "var(--color-success)" : "var(--color-text-muted)",
-            background: active
-              ? "color-mix(in srgb, var(--color-success) 12%, transparent)"
-              : "transparent",
+            color: status === "expired" ? "var(--color-text-muted)" : `var(${tint})`,
+            background:
+              status === "expired"
+                ? "transparent"
+                : `color-mix(in srgb, var(${tint}) 12%, transparent)`,
           }}
         >
-          {active ? "Active" : "Expired"}
+          {statusLabel}
         </span>
       </div>
 

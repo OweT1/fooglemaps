@@ -121,6 +121,10 @@
     @apply bg-card text-content shadow-sm;
   }
 
+  .segmented-compact button {
+    @apply px-1 text-[11px];
+  }
+
   .toggle-track {
     @apply w-11 h-6 rounded-full transition-colors duration-200 flex items-center px-0.5;
   }
