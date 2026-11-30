@@ -17,6 +17,10 @@
     --color-card-bg: #ffffff;
     --color-success: #16a34a;
     --color-negative: #dc2626;
+    --color-category-food: #f97316;
+    --color-category-skincare: #ec4899;
+    --color-category-new-openings: #8b5cf6;
+    --color-category-others: #14b8a6;
     --tabbar-height: 56px;
     --radius-sm: 6px;
     --radius-md: 8px;
@@ -39,6 +43,10 @@
     --color-card-bg: #1e293b;
     --color-success: #4ade80;
     --color-negative: #f87171;
+    --color-category-food: #fb923c;
+    --color-category-skincare: #f472b6;
+    --color-category-new-openings: #a78bfa;
+    --color-category-others: #2dd4bf;
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
     --shadow-md: 0 1px 3px rgba(0, 0, 0, 0.4), 0 1px 2px rgba(0, 0, 0, 0.3);
   }
@@ -101,12 +109,72 @@
     @apply text-primary;
   }
 
+  .deals-page {
+    background:
+      radial-gradient(
+        circle at 5% 0%,
+        color-mix(in srgb, var(--color-category-food) 12%, transparent),
+        transparent 38%
+      ),
+      radial-gradient(
+        circle at 95% 2%,
+        color-mix(in srgb, var(--color-category-new-openings) 12%, transparent),
+        transparent 40%
+      );
+  }
+
+  .active-count-pill {
+    @apply shrink-0 rounded-full px-2.5 py-1 text-[11px] font-extrabold;
+    color: var(--color-success);
+    background: color-mix(in srgb, var(--color-success) 14%, transparent);
+  }
+
+  .section-title {
+    @apply mb-2 flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-content;
+  }
+
+  .section-dot {
+    @apply h-2.5 w-2.5 shrink-0 rounded-full;
+    background: var(--section-accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--section-accent) 18%, transparent);
+  }
+
+  .section-count {
+    @apply ml-auto rounded-full px-2 py-0.5 text-[10px] font-extrabold;
+    color: var(--section-accent);
+    background: color-mix(in srgb, var(--section-accent) 14%, transparent);
+  }
+
   .deal-card {
-    @apply flex items-center gap-3 bg-card border border-border rounded-lg p-3 shadow-sm active:bg-surface-tertiary;
+    @apply relative flex items-center gap-3 overflow-hidden rounded-xl border bg-card p-3 shadow-sm transition-transform duration-150 active:scale-[0.99];
+    border-color: var(--color-border);
+    padding-left: 14px;
+  }
+
+  .deal-card::before {
+    content: "";
+    @apply absolute inset-y-0 left-0 w-1;
+    background: var(--card-accent, var(--color-primary));
+  }
+
+  .deal-card:active {
+    background: color-mix(
+      in srgb,
+      var(--card-accent, var(--color-primary)) 8%,
+      var(--color-card-bg)
+    );
   }
 
   .discount-badge {
-    @apply flex items-center justify-center min-w-[56px] h-14 rounded-md px-2 text-sm font-bold text-white;
+    @apply flex h-16 min-w-[60px] items-center justify-center rounded-xl px-2 text-center text-sm font-black leading-tight text-white shadow-sm;
+  }
+
+  .category-chip {
+    @apply shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide;
+  }
+
+  .status-pill {
+    @apply whitespace-nowrap rounded-md px-2 py-0.5 text-[10px] font-extrabold;
   }
 
   .segmented {
@@ -118,11 +186,23 @@
   }
 
   .segmented button.active {
-    @apply bg-card text-content shadow-sm;
+    @apply font-extrabold shadow-sm;
+    color: var(--color-on-primary);
+    background: var(--color-primary);
   }
 
   .segmented-compact button {
     @apply px-1 text-[11px];
+  }
+
+  .sort-button {
+    @apply rounded-md px-2.5 py-1 text-[11px] font-bold text-content-secondary;
+  }
+
+  .sort-button.active {
+    @apply shadow-sm;
+    color: var(--color-on-primary);
+    background: var(--color-primary);
   }
 
   .toggle-track {

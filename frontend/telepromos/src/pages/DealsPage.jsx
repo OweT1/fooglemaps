@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useDeals } from "../context/DealsContext";
 import DealCard from "../components/DealCard";
 import CenteredMessage from "../components/CenteredMessage";
-import { dealStatus, sortDeals } from "../utils/deal";
+import { DEAL_CATEGORIES, categoryMeta, dealStatus, sortDeals } from "../utils/deal";
 
 const FILTERS = [
   { key: "active", label: "Active" },
@@ -10,18 +10,6 @@ const FILTERS = [
   { key: "expired", label: "Expired" },
   { key: "all", label: "All" },
 ];
-
-const SECTIONS = [
-  { key: "food", label: "Food" },
-  { key: "skincare", label: "Skincare" },
-  { key: "new_openings", label: "New Openings" },
-  { key: "others", label: "Others" },
-];
-
-function categoryOf(deal) {
-  const category = deal.category || "others";
-  return SECTIONS.some((section) => section.key === category) ? category : "others";
-}
 
 const SORTS = {
   active: [{ key: "ending", label: "Ending soon" }],
@@ -54,16 +42,34 @@ export default function DealsPage() {
     return sortDeals(filtered, effectiveOrdering);
   }, [deals, filter, effectiveOrdering]);
 
+  const sections = useMemo(
+    () =>
+      DEAL_CATEGORIES.map((category) => ({
+        ...category,
+        deals: visible.filter((deal) => categoryMeta(deal).key === category.key),
+      })).filter((section) => section.deals.length > 0),
+    [visible],
+  );
+
   const activeCount = useMemo(
     () => deals.filter((deal) => dealStatus(deal) === "active").length,
     [deals],
   );
 
   return (
-    <div className="px-4 pt-4 pb-6">
-      <header className="flex items-baseline justify-between mb-4">
-        <h1 className="text-lg font-bold text-content">Deals</h1>
-        {!loading ? <span className="text-xs text-content-muted">{activeCount} active</span> : null}
+    <div className="deals-page px-4 pt-4 pb-6">
+      <header className="mb-4 flex items-end justify-between gap-3">
+        <div>
+          <p className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-primary">
+            TelePromos
+          </p>
+          <h1 className="text-2xl font-black leading-tight tracking-tight text-content">
+            Deals
+          </h1>
+        </div>
+        {!loading ? (
+          <span className="active-count-pill">{activeCount} active</span>
+        ) : null}
       </header>
 
       <div className="segmented segmented-compact mb-3">
@@ -88,10 +94,8 @@ export default function DealsPage() {
             {sorts.map((s) => (
               <button
                 key={s.key}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-medium ${
-                  effectiveOrdering === s.key
-                    ? "bg-card text-content shadow-sm"
-                    : "text-content-secondary"
+                className={`sort-button ${
+                  effectiveOrdering === s.key ? "active" : ""
                 }`}
                 onClick={() => setOrdering(s.key)}
               >
@@ -121,28 +125,27 @@ export default function DealsPage() {
 
       {!loading && !error && visible.length > 0 ? (
         filter === "active" ? (
-          <div className="mt-3 flex flex-col gap-4">
-            {SECTIONS.map((section) => {
-              const sectionDeals = visible.filter(
-                (deal) => categoryOf(deal) === section.key,
-              );
-              if (sectionDeals.length === 0) return null;
-              return (
-                <section key={section.key}>
-                  <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-content-muted">
-                    {section.label}
-                  </h2>
-                  <div className="flex flex-col gap-2">
-                    {sectionDeals.map((deal) => (
-                      <DealCard key={deal.id} deal={deal} />
-                    ))}
-                  </div>
-                </section>
-              );
-            })}
+          <div className="mt-4 flex flex-col gap-5">
+            {sections.map((section) => (
+              <section key={section.key}>
+                <h2
+                  className="section-title"
+                  style={{ "--section-accent": `var(${section.color})` }}
+                >
+                  <span className="section-dot" />
+                  <span>{section.label}</span>
+                  <span className="section-count">{section.deals.length}</span>
+                </h2>
+                <div className="flex flex-col gap-2">
+                  {section.deals.map((deal) => (
+                    <DealCard key={deal.id} deal={deal} />
+                  ))}
+                </div>
+              </section>
+            ))}
           </div>
         ) : (
-          <div className="flex flex-col gap-2 mt-3">
+          <div className="mt-3 flex flex-col gap-2">
             {visible.map((deal) => (
               <DealCard key={deal.id} deal={deal} />
             ))}

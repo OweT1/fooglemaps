@@ -1,3 +1,23 @@
+export const DEAL_CATEGORIES = [
+  { key: "food", label: "Food", color: "--color-category-food" },
+  { key: "skincare", label: "Skincare", color: "--color-category-skincare" },
+  {
+    key: "new_openings",
+    label: "New Openings",
+    color: "--color-category-new-openings",
+  },
+  { key: "others", label: "Others", color: "--color-category-others" },
+];
+
+export function categoryMeta(dealOrKey) {
+  const key =
+    typeof dealOrKey === "string" ? dealOrKey : dealOrKey?.category || "others";
+  return (
+    DEAL_CATEGORIES.find((category) => category.key === key) ??
+    DEAL_CATEGORIES[DEAL_CATEGORIES.length - 1]
+  );
+}
+
 export function dealStatus(deal) {
   const now = Date.now();
   const from = deal.valid_from ? new Date(deal.valid_from).getTime() : 0;
