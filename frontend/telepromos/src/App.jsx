@@ -8,6 +8,9 @@ import MapPage from "./pages/MapPage";
 import DealDetailPage from "./pages/DealDetailPage";
 import MePage from "./pages/MePage";
 import TelegramGate from "./pages/TelegramGate";
+import AdminRoute from "./components/AdminRoute";
+import AdminDealsPage from "./pages/AdminDealsPage";
+import AdminDealEditPage from "./pages/AdminDealEditPage";
 
 export default function App() {
   const inApp = isInTelegram || isDevMode;
@@ -23,6 +26,22 @@ export default function App() {
               <Route path="/deal/:id" element={<DealDetailPage />} />
               <Route path="/map" element={<MapPage />} />
               <Route path="/me" element={<MePage />} />
+              <Route
+                path="/admin/deals"
+                element={
+                  <AdminRoute>
+                    <AdminDealsPage />
+                  </AdminRoute>
+                }
+              />
+              <Route
+                path="/admin/deals/:id/edit"
+                element={
+                  <AdminRoute>
+                    <AdminDealEditPage />
+                  </AdminRoute>
+                }
+              />
               <Route path="*" element={<Navigate to="/deals" replace />} />
             </Route>
           </Routes>
