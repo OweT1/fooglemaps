@@ -26,10 +26,20 @@ function MeIcon() {
   );
 }
 
+function AboutIcon() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 11v5M12 8h.01" />
+    </svg>
+  );
+}
+
 const TABS = [
   { to: "/deals", label: "Deals", Icon: ListIcon, end: true },
   { to: "/map", label: "Map", Icon: MapIcon, end: false },
   { to: "/me", label: "Me", Icon: MeIcon, end: false },
+  { to: "/about", label: "About", Icon: AboutIcon, end: false },
 ];
 
 export default function BottomNav() {

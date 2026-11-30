@@ -1,7 +1,12 @@
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel
+
+
+class DealSourceCredit(BaseModel):
+    username: str
+    media_source: Literal["instagram", "telegram"] = "instagram"
 
 
 class DealDetail(BaseModel):

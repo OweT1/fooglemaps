@@ -7,6 +7,7 @@ import DealsPage from "./pages/DealsPage";
 import MapPage from "./pages/MapPage";
 import DealDetailPage from "./pages/DealDetailPage";
 import MePage from "./pages/MePage";
+import AboutPage from "./pages/AboutPage";
 import TelegramGate from "./pages/TelegramGate";
 
 export default function App() {
@@ -23,6 +24,7 @@ export default function App() {
               <Route path="/deal/:id" element={<DealDetailPage />} />
               <Route path="/map" element={<MapPage />} />
               <Route path="/me" element={<MePage />} />
+              <Route path="/about" element={<AboutPage />} />
               <Route path="*" element={<Navigate to="/deals" replace />} />
             </Route>
           </Routes>

@@ -21,6 +21,8 @@
     --color-category-skincare: #ec4899;
     --color-category-new-openings: #8b5cf6;
     --color-category-others: #14b8a6;
+    --color-instagram: #e1306c;
+    --color-telegram: #229ed9;
     --tabbar-height: 56px;
     --radius-sm: 6px;
     --radius-md: 8px;
@@ -47,6 +49,8 @@
     --color-category-skincare: #f472b6;
     --color-category-new-openings: #a78bfa;
     --color-category-others: #2dd4bf;
+    --color-instagram: #f472b6;
+    --color-telegram: #38bdf8;
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
     --shadow-md: 0 1px 3px rgba(0, 0, 0, 0.4), 0 1px 2px rgba(0, 0, 0, 0.3);
   }
@@ -175,6 +179,23 @@
 
   .status-pill {
     @apply whitespace-nowrap rounded-md px-2 py-0.5 text-[10px] font-extrabold;
+  }
+
+  .about-intro-card {
+    @apply rounded-xl border border-border bg-card p-4 shadow-sm;
+    background: linear-gradient(
+      135deg,
+      var(--color-card-bg),
+      color-mix(in srgb, var(--color-primary) 8%, var(--color-card-bg))
+    );
+  }
+
+  .source-card {
+    @apply flex items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-sm transition-transform duration-150 active:scale-[0.99];
+  }
+
+  .source-badge {
+    @apply flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[11px] font-black shadow-sm;
   }
 
   .segmented {
