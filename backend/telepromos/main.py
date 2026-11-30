@@ -150,6 +150,11 @@ if not settings.telepromos_serve_frontend:
         return RedirectResponse("/docs")
 
 
+@app.get("/api/config", tags=["telegram"])
+async def app_config():
+    return {"telegram_bot_username": settings.telegram_bot_username}
+
+
 @app.get("/health")
 async def health():
     logger.debug("TelePromos health check requested")

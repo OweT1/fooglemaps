@@ -137,6 +137,7 @@ flyctl apps create telepromos
 flyctl secrets set -a telepromos \
   POSTGRES_URL="postgresql+asyncpg://USER:PASSWORD@HOST:5432/DB" \
   TELEGRAM_BOT_TOKEN="..." \
+  TELEGRAM_BOT_USERNAME="your_bot_username" \
   TELEGRAM_WEBHOOK_SECRET="..." \
   TELEGRAM_APP_URL="https://telepromos.fly.dev" \
   TELEPROMOS_CORS_ORIGIN="https://telepromos.fly.dev" \
