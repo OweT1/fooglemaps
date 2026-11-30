@@ -77,7 +77,9 @@ function time(value, fallback) {
 export function sortDeals(deals, ordering) {
   const list = [...deals];
   const latest = (a, b) => time(b.created_at, 0) - time(a.created_at, 0);
-  if (ordering === "starting") {
+  if (ordering === "started") {
+    list.sort((a, b) => time(b.valid_from, 0) - time(a.valid_from, 0) || latest(a, b));
+  } else if (ordering === "starting") {
     list.sort((a, b) => time(a.valid_from, Infinity) - time(b.valid_from, Infinity) || latest(a, b));
   } else if (ordering === "recent") {
     list.sort((a, b) => time(b.valid_until, 0) - time(a.valid_until, 0) || latest(a, b));
