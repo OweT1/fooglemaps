@@ -11,6 +11,7 @@ primary_region = "sin"
   release_command = "sh -lc 'cd /app/backend && uv run alembic upgrade head'"
 
 [env]
+  ENVIRONMENT = "prod"
   PORT = "8080"
   TELEPROMOS_SERVE_FRONTEND = "true"
   # Set TELEGRAM_APP_URL / TELEPROMOS_CORS_ORIGIN to your real Fly URL via secrets or env.
