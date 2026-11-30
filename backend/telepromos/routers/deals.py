@@ -7,9 +7,10 @@ from sqlalchemy import cast, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from commons.db import get_db_session
-from telepromos.models import Deal, DealPost
+from telepromos.models import Deal, DealPost, DealSource
 from telepromos.schemas import (
     DealDetail,
+    DealSourceCredit,
     GeoJSONFeature,
     GeoJSONFeatureCollection,
     GeoJSONGeometry,
@@ -111,6 +112,19 @@ async def list_deals(
         )
 
     return GeoJSONFeatureCollection(features=features)
+
+
+@router.get("/sources", response_model=list[DealSourceCredit])
+async def list_deal_sources(session: AsyncSession = Depends(get_db_session)):
+    result = await session.execute(
+        select(DealSource.username, DealSource.media_source)
+        .where(DealSource.is_active.is_(True))
+        .order_by(DealSource.media_source.asc(), DealSource.username.asc())
+    )
+    return [
+        DealSourceCredit(username=row.username, media_source=row.media_source)
+        for row in result.all()
+    ]
 
 
 @router.get("/{deal_id}", response_model=DealDetail)

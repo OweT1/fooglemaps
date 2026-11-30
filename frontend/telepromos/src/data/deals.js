@@ -1,3 +1,9 @@
+export const DEAL_SOURCE_FIXTURES = [
+  { username: "sgdealsandfreebies", media_source: "instagram" },
+  { username: "thesmartlocal", media_source: "instagram" },
+  { username: "sedealssg", media_source: "telegram" },
+];
+
 const daysFromNow = (days) => {
   const d = new Date();
   d.setDate(d.getDate() + days);
