@@ -1,0 +1,18 @@
+name: TelePromos ingestion cron
+
+# Optional: runs the deals ingestion from CI every 30 minutes as a backup to the
+# in-app poll loop. Enable by setting the repository variable TELEPROMOS_APP_URL
+# (e.g. https://telepromos.example.com).
+on:
+  schedule:
+    - cron: "0,30 * * * *"
+  workflow_dispatch:
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    if: ${{ vars.TELEPROMOS_APP_URL != '' }}
+    steps:
+      - name: Trigger ingestion
+        run: |
+          curl -fsS -X POST "${{ vars.TELEPROMOS_APP_URL }}/api/refresh"

@@ -1,0 +1,167 @@
+import asyncio
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import commons.logger  # noqa: F401  (configures loguru)
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from loguru import logger
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from commons import settings
+from commons.db import get_session_factory, close_session_factory
+from commons.instagram import close_instagram_client
+from telepromos.bot import get_bot
+from telepromos.models import Deal, DealSource
+from telepromos.notifier import notify_new_deals
+from telepromos.routers import admin_router, deals_router, me_router, refresh_router, telegram_router
+from telepromos.services import ingest_source_posts, sync_deal_sources_from_config
+
+poll_interval_minutes = settings.poll_interval_minutes
+posts_per_creator = settings.posts_per_creator
+_scheduler_task = None
+
+
+async def sync_telegram_bot() -> None:
+    """Point the bot webhook at this deployment and set the Mini App menu button."""
+    if not settings.telegram_app_url.startswith("https://"):
+        logger.info("Skipping bot webhook sync (TELEGRAM_APP_URL is not https)")
+        return
+    bot = get_bot()
+    try:
+        ok = await bot.set_webhook(
+            f"{settings.telegram_app_url}/telegram/webhook",
+            secret_token=settings.telegram_webhook_secret,
+            allowed_updates=["message"],
+        )
+        if ok:
+            await bot.set_chat_menu_button()
+            logger.info("Bot webhook + chat menu button synced to {}", settings.telegram_app_url)
+    except Exception as e:
+        logger.error("Bot webhook sync failed: {}", e)
+
+
+async def deals_ingestion_loop() -> None:
+    logger.info("TelePromos deals ingestion scheduler started (interval={}min)", poll_interval_minutes)
+    while True:
+        try:
+            factory = await get_session_factory()
+            async with factory() as session:
+                await sync_deal_sources_from_config(session)
+                result = await session.execute(
+                    select(DealSource).where(DealSource.is_active == True)
+                )
+                active_sources = result.scalars().all()
+                new_deals: list[Deal] = []
+                if active_sources:
+                    logger.info("Scheduled deal ingestion for {} source(s)", len(active_sources))
+                    for source in active_sources:
+                        new_deals.extend(
+                            await ingest_source_posts(source, session, posts_limit=posts_per_creator)
+                        )
+                await session.commit()
+                if new_deals:
+                    await notify_new_deals(session, new_deals)
+        except Exception as e:
+            logger.error("TelePromos deals ingestion loop error: {}", e)
+        await asyncio.sleep(poll_interval_minutes * 60)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    global _scheduler_task
+    logger.info("Starting up TelePromos server")
+    await get_session_factory()
+    _scheduler_task = asyncio.create_task(deals_ingestion_loop())
+    await sync_telegram_bot()
+    yield
+    logger.info("Shutting down TelePromos server")
+    if _scheduler_task and not _scheduler_task.done():
+        _scheduler_task.cancel()
+        try:
+            await _scheduler_task
+        except asyncio.CancelledError:
+            pass
+    await close_instagram_client()
+    await close_session_factory()
+
+
+_docs_url = "/api/docs" if settings.telepromos_serve_frontend else "/docs"
+_redoc_url = "/api/redoc" if settings.telepromos_serve_frontend else "/redoc"
+_openapi_url = "/api/openapi.json" if settings.telepromos_serve_frontend else "/openapi.json"
+
+app = FastAPI(
+    title="TelePromos API",
+    version="0.1.0",
+    lifespan=lifespan,
+    docs_url=_docs_url,
+    redoc_url=_redoc_url,
+    openapi_url=_openapi_url,
+    description=(
+        "Backend for TelePromos, the Telegram Mini App for Singapore food deals. "
+        "Deals are scraped from Instagram via instagrapi, extracted with an LLM, "
+        "and geocoded to PostGIS points.\n\n"
+        "Interactive docs: [/api/docs](/api/docs) (Swagger UI) and [/api/redoc](/api/redoc) when frontend is served."
+    ),
+    openapi_tags=[
+        {"name": "deals", "description": "Food deals listing and detail (GeoJSON for the map)."},
+        {"name": "refresh", "description": "Manual ingestion trigger for deal sources."},
+        {"name": "admin", "description": "Read-only DB inspection endpoints (X-Admin-Secret required)."},
+        {"name": "me", "description": "Telegram-authenticated user endpoints."},
+        {"name": "telegram", "description": "Telegram bot webhook."},
+    ],
+    swagger_ui_parameters={
+        "docExpansion": "none",
+        "filter": True,
+        "defaultModelsExpandDepth": -1,
+    },
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[settings.telepromos_cors_origin],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(deals_router, prefix="/api/deals")
+app.include_router(me_router)
+app.include_router(refresh_router, prefix="/api/refresh")
+app.include_router(admin_router)
+app.include_router(telegram_router)
+
+if not settings.telepromos_serve_frontend:
+
+    @app.get("/", include_in_schema=False)
+    async def root():
+        return RedirectResponse("/docs")
+
+
+@app.get("/health")
+async def health():
+    logger.debug("TelePromos health check requested")
+    return {"status": "ok"}
+
+
+@app.get("/docs", include_in_schema=False)
+async def docs_redirect():
+    return RedirectResponse("/api/docs")
+
+
+if settings.telepromos_serve_frontend:
+    dist_dir = Path(settings.telepromos_frontend_dist or "frontend/telepromos/dist")
+    if dist_dir.is_dir():
+        # Serve API docs under /api/* so the SPA can own /
+        app.docs_url = "/api/docs"
+        app.redoc_url = "/api/redoc"
+        app.openapi_url = "/api/openapi.json"
+        app.mount("/", StaticFiles(directory=dist_dir, html=True), name="frontend")
+        logger.info("Serving TelePromos Mini App frontend from {}", dist_dir)
+    else:
+        logger.warning(
+            "TELEPROMOS_SERVE_FRONTEND is true but {} does not exist", dist_dir
+        )

@@ -1,0 +1,37 @@
+import { HashRouter, Routes, Route, Navigate } from "react-router-dom";
+import { isDevMode } from "./api";
+import { isInTelegram } from "./telegram/webApp";
+import { DealsProvider } from "./context/DealsContext";
+import Layout from "./components/Layout";
+import DealsPage from "./pages/DealsPage";
+import MapPage from "./pages/MapPage";
+import DealDetailPage from "./pages/DealDetailPage";
+import MePage from "./pages/MePage";
+import TelegramGate from "./pages/TelegramGate";
+
+export default function App() {
+  const inApp = isInTelegram || isDevMode;
+
+  return (
+    <HashRouter>
+      {inApp ? (
+        <DealsProvider>
+          <Routes>
+            <Route element={<Layout />}>
+              <Route path="/" element={<Navigate to="/deals" replace />} />
+              <Route path="/deals" element={<DealsPage />} />
+              <Route path="/deal/:id" element={<DealDetailPage />} />
+              <Route path="/map" element={<MapPage />} />
+              <Route path="/me" element={<MePage />} />
+              <Route path="*" element={<Navigate to="/deals" replace />} />
+            </Route>
+          </Routes>
+        </DealsProvider>
+      ) : (
+        <Routes>
+          <Route path="*" element={<TelegramGate />} />
+        </Routes>
+      )}
+    </HashRouter>
+  );
+}

@@ -1,0 +1,7 @@
+# Auto-HTTPS reverse proxy for the TelePromos Mini App + API + bot webhook.
+# Requires TELEPROMOS_DOMAIN to point at this VM's public IP (any DNS provider;
+# a free duckdns.org subdomain is fine). Caddy fetches a Let's Encrypt cert
+# automatically on first boot.
+{$TELEPROMOS_DOMAIN} {
+    reverse_proxy telepromos:8080
+}

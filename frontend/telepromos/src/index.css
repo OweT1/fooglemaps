@@ -1,0 +1,131 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --color-primary: #2563eb;
+    --color-primary-hover: #1d4ed8;
+    --color-on-primary: #ffffff;
+    --color-bg: #ffffff;
+    --color-bg-secondary: #f8fafc;
+    --color-bg-tertiary: #f1f5f9;
+    --color-text: #0f172a;
+    --color-text-secondary: #64748b;
+    --color-text-muted: #94a3b8;
+    --color-border: #e2e8f0;
+    --color-card-bg: #ffffff;
+    --color-success: #16a34a;
+    --color-negative: #dc2626;
+    --tabbar-height: 56px;
+    --radius-sm: 6px;
+    --radius-md: 8px;
+    --radius-lg: 12px;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
+    --shadow-md: 0 1px 3px rgba(0, 0, 0, 0.1), 0 1px 2px rgba(0, 0, 0, 0.06);
+  }
+
+  [data-theme="dark"] {
+    --color-primary: #60a5fa;
+    --color-primary-hover: #3b82f6;
+    --color-on-primary: #0b1220;
+    --color-bg: #0f172a;
+    --color-bg-secondary: #1e293b;
+    --color-bg-tertiary: #334155;
+    --color-text: #f1f5f9;
+    --color-text-secondary: #94a3b8;
+    --color-text-muted: #64748b;
+    --color-border: #334155;
+    --color-card-bg: #1e293b;
+    --color-success: #4ade80;
+    --color-negative: #f87171;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-md: 0 1px 3px rgba(0, 0, 0, 0.4), 0 1px 2px rgba(0, 0, 0, 0.3);
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 14px;
+    color: var(--color-text);
+    background: var(--color-bg);
+    -webkit-font-smoothing: antialiased;
+    overscroll-behavior: none;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  button {
+    font: inherit;
+    border: none;
+    background: none;
+    cursor: pointer;
+    color: inherit;
+  }
+
+  .app-shell {
+    height: 100dvh;
+  }
+
+  .map-page {
+    height: calc(100dvh - var(--tabbar-height));
+  }
+
+  .deal-marker {
+    background: transparent;
+    border: none;
+  }
+}
+
+@layer components {
+  .bottom-nav {
+    @apply fixed bottom-0 left-0 right-0 z-40 border-t border-border bg-surface;
+    height: calc(var(--tabbar-height) + env(safe-area-inset-bottom));
+    padding-bottom: env(safe-area-inset-bottom);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .bottom-nav-item {
+    @apply flex flex-1 flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-content-muted;
+  }
+
+  .bottom-nav-item.active {
+    @apply text-primary;
+  }
+
+  .deal-card {
+    @apply flex items-center gap-3 bg-card border border-border rounded-lg p-3 shadow-sm active:bg-surface-tertiary;
+  }
+
+  .discount-badge {
+    @apply flex items-center justify-center min-w-[56px] h-14 rounded-md px-2 text-sm font-bold text-white;
+  }
+
+  .segmented {
+    @apply flex rounded-lg bg-surface-tertiary p-1 gap-1;
+  }
+
+  .segmented button {
+    @apply flex-1 rounded-md px-3 py-1.5 text-xs font-medium text-content-secondary;
+  }
+
+  .segmented button.active {
+    @apply bg-card text-content shadow-sm;
+  }
+
+  .toggle-track {
+    @apply w-11 h-6 rounded-full transition-colors duration-200 flex items-center px-0.5;
+  }
+
+  .toggle-knob {
+    @apply w-5 h-5 rounded-full bg-white shadow-md transition-transform duration-200;
+  }
+}
