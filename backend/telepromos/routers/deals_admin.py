@@ -1,0 +1,162 @@
+from datetime import datetime, timezone
+from typing import Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from geoalchemy2 import Geometry, functions as geo_func
+from geoalchemy2.elements import WKTElement
+from sqlalchemy import cast, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from commons.db import get_db_session
+from telepromos.models import Deal, DealPost
+from telepromos.schemas import AdminDealDetail, AdminDealRow, DealUpdate
+from telepromos.telegram_auth import get_current_admin_user
+
+router = APIRouter(prefix="/api/admin/deals", tags=["admin-deals"])
+
+_geom_as_geometry = cast(
+    Deal.geom,
+    Geometry(geometry_type="POINT", srid=4326, spatial_index=False),
+)
+
+
+def _deal_uuid(deal_id: str) -> UUID:
+    try:
+        return UUID(deal_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Deal not found")
+
+
+async def _get_admin_deal(session: AsyncSession, deal_id: str):
+    deal_uuid = _deal_uuid(deal_id)
+    result = await session.execute(
+        select(
+            Deal,
+            DealPost.shortcode,
+            geo_func.ST_Y(_geom_as_geometry).label("lat"),
+            geo_func.ST_X(_geom_as_geometry).label("lng"),
+        )
+        .outerjoin(DealPost, DealPost.id == Deal.source_post_id)
+        .where(Deal.id == deal_uuid)
+    )
+    row = result.first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Deal not found")
+    return deal_uuid, row
+
+
+def _serialize(deal: Deal, lat, lng, source_shortcode) -> AdminDealDetail:
+    return AdminDealDetail(
+        id=str(deal.id),
+        title=deal.title,
+        description=deal.description,
+        venue_name=deal.venue_name,
+        category=deal.category or "others",
+        address=deal.address,
+        lat=float(lat) if lat is not None else None,
+        lng=float(lng) if lng is not None else None,
+        discount_text=deal.discount_text,
+        pct_off=deal.pct_off,
+        valid_from=deal.valid_from,
+        valid_until=deal.valid_until,
+        terms=deal.terms,
+        source_post_id=str(deal.source_post_id) if deal.source_post_id else None,
+        source_post_url=(
+            f"https://www.instagram.com/p/{source_shortcode}/" if source_shortcode else None
+        ),
+        created_at=deal.created_at,
+        updated_at=deal.updated_at,
+    )
+
+
+@router.get("", response_model=list[AdminDealRow], dependencies=[Depends(get_current_admin_user)])
+async def list_admin_deals(
+    q: str | None = Query(None),
+    status: Literal["all", "active", "upcoming", "expired"] = Query("all"),
+    category: Literal["food", "skincare", "others", "new_openings"] | None = Query(None),
+    limit: int = Query(100, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    session: AsyncSession = Depends(get_db_session),
+):
+    stmt = select(
+        Deal,
+        DealPost.shortcode,
+        geo_func.ST_Y(_geom_as_geometry).label("lat"),
+        geo_func.ST_X(_geom_as_geometry).label("lng"),
+    ).outerjoin(DealPost, DealPost.id == Deal.source_post_id)
+
+    if q and q.strip():
+        pattern = f"%{q.strip()}%"
+        stmt = stmt.where(
+            or_(
+                Deal.title.ilike(pattern),
+                Deal.venue_name.ilike(pattern),
+                Deal.address.ilike(pattern),
+            )
+        )
+
+    if category:
+        stmt = stmt.where(Deal.category == category)
+
+    now = datetime.now(timezone.utc)
+    if status == "active":
+        stmt = stmt.where(
+            or_(Deal.valid_from.is_(None), Deal.valid_from <= now),
+            or_(Deal.valid_until.is_(None), Deal.valid_until >= now),
+        )
+    elif status == "upcoming":
+        stmt = stmt.where(Deal.valid_from > now)
+    elif status == "expired":
+        stmt = stmt.where(Deal.valid_until < now)
+
+    result = await session.execute(
+        stmt.order_by(Deal.created_at.desc()).limit(limit).offset(offset)
+    )
+    return [
+        _serialize(deal, lat, lng, source_shortcode)
+        for deal, source_shortcode, lat, lng in result.all()
+    ]
+
+
+@router.get("/{deal_id}", response_model=AdminDealDetail, dependencies=[Depends(get_current_admin_user)])
+async def get_admin_deal(
+    deal_id: str,
+    session: AsyncSession = Depends(get_db_session),
+):
+    _, row = await _get_admin_deal(session, deal_id)
+    deal, source_shortcode, lat, lng = row
+    return _serialize(deal, lat, lng, source_shortcode)
+
+
+@router.patch("/{deal_id}", response_model=AdminDealDetail, dependencies=[Depends(get_current_admin_user)])
+async def update_admin_deal(
+    deal_id: str,
+    payload: DealUpdate,
+    session: AsyncSession = Depends(get_db_session),
+):
+    deal_uuid, _ = await _get_admin_deal(session, deal_id)
+    deal = await session.get(Deal, deal_uuid)
+    values = payload.model_dump(exclude_unset=True)
+
+    effective_from = values.get("valid_from", deal.valid_from)
+    effective_until = values.get("valid_until", deal.valid_until)
+    if effective_from and effective_until and effective_from > effective_until:
+        raise HTTPException(status_code=400, detail="valid_from must be before valid_until")
+
+    if "lat" in values:
+        lat = values.pop("lat")
+        lng = values.pop("lng")
+        if lat is None or lng is None:
+            deal.geom = None
+        else:
+            deal.geom = WKTElement(f"POINT({lng} {lat})", srid=4326)
+
+    for key, value in values.items():
+        setattr(deal, key, value)
+
+    await session.commit()
+    await session.refresh(deal)
+    _, row = await _get_admin_deal(session, deal_id)
+    updated_deal, source_shortcode, lat, lng = row
+    return _serialize(updated_deal, lat, lng, source_shortcode)

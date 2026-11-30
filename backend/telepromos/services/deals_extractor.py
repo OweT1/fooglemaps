@@ -12,7 +12,8 @@ EXTRACTION_PROMPT = """You are a deals extractor for Singapore Instagram caption
 
 Return ONLY valid JSON with these fields:
 - "title": short promotional headline (e.g. "15% off weekday lunch")
-- "venue_name": the eatery/stall/restaurant/cafe where the deal is available (required if the caption advertises a deal)
+- "venue_name": the venue or brand where the deal is available (required if the caption advertises a deal)
+- "category": exactly one of "food", "skincare", "others", "new_openings"
 - "address": any location descriptor (street, mall, neighbourhood, area) mentioned
 - "discount_text": the discount as written in the caption (e.g. "Buy 1 Get 1 Free")
 - "pct_off": integer 0-100 for a straight percentage discount if stated, otherwise null (BOGO and other non-percentage offers must be null)
@@ -23,13 +24,17 @@ Return ONLY valid JSON with these fields:
 
 Rules:
 - If the caption is not advertising a deal/promotion, set venue_name to null.
+- Use "new_openings" when the caption announces a newly opened venue or grand opening, even if it is a food or skincare venue.
+- Otherwise use "food" for eateries, cafes, restaurants, hawker stalls and edible products, "skincare" for beauty/skincare/cosmetics products, and "others" for everything else.
 - Prefer explicit dates stating the deal's validity; for "while stocks last" or no end date stated, keep valid_until null.
 
 Caption: {caption}"""
 
 SYSTEM_PROMPT = (
-    "You extract food deals from Instagram captions. Return only valid JSON."
+    "You extract deals and their categories from Instagram captions. Return only valid JSON."
 )
+
+DEAL_CATEGORIES = ("food", "skincare", "others", "new_openings")
 
 # Each model gets this many attempts (with backoff) before moving to the next.
 RETRIES_PER_MODEL = 3
@@ -41,6 +46,7 @@ BACKOFF_MAX_SECONDS = 16.0
 class ExtractedDeal(BaseModel):
     title: str | None = None
     venue_name: str | None = None
+    category: str | None = None
     address: str | None = None
     discount_text: str | None = None
     pct_off: int | None = None
@@ -145,6 +151,14 @@ async def extract_deal_from_caption(caption: str) -> dict:
 
 
 def _clamp(data: dict) -> None:
+    category = data.get("category")
+    if isinstance(category, str):
+        value = category.strip().lower().replace("-", "_").replace(" ", "_")
+        if value == "new_opening":
+            value = "new_openings"
+        data["category"] = value if value in DEAL_CATEGORIES else "others"
+    else:
+        data["category"] = "others"
     for key in ("title", "venue_name", "discount_text"):
         value = data.get(key)
         if isinstance(value, str) and len(value) > 500:

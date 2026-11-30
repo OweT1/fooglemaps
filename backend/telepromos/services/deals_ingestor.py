@@ -25,11 +25,14 @@ async def sync_deal_sources_from_config(session: AsyncSession) -> None:
     for username in configured_usernames:
         if username in existing_usernames:
             source = existing_usernames[username]
+            source.media_source = "instagram"
             if not source.is_active:
                 source.is_active = True
                 logger.info("Re-activated deal source: {}", username)
         else:
-            source = DealSource(username=username, is_active=True)
+            source = DealSource(
+                username=username, media_source="instagram", is_active=True
+            )
             session.add(source)
             logger.info("Added deal source from config: {}", username)
 
@@ -96,6 +99,7 @@ async def ingest_source_posts(source: DealSource, session: AsyncSession, posts_l
             title=title,
             description=deal_data.get("description"),
             venue_name=venue_name[:500],
+            category=deal_data.get("category") or "others",
             address=address,
             geom=geom,
             discount_text=deal_data.get("discount_text"),

@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel
@@ -16,6 +16,7 @@ router = APIRouter(prefix="/api/admin", tags=["admin"])
 class DealSourceRow(BaseModel):
     id: str
     username: str
+    media_source: Literal["instagram", "telegram"] = "instagram"
     is_active: bool
     last_checked_at: Optional[datetime] = None
     created_at: Optional[datetime] = None
@@ -34,6 +35,7 @@ class DealRow(BaseModel):
     id: str
     title: str
     venue_name: str
+    category: str = "others"
     address: Optional[str] = None
     discount_text: Optional[str] = None
     pct_off: Optional[int] = None
@@ -94,6 +96,7 @@ async def admin_sources(
         DealSourceRow(
             id=str(s.id),
             username=s.username,
+            media_source=s.media_source,
             is_active=s.is_active,
             last_checked_at=s.last_checked_at,
             created_at=s.created_at,
@@ -138,6 +141,7 @@ async def admin_deals(
             id=str(d.id),
             title=d.title,
             venue_name=d.venue_name,
+            category=d.category or "others",
             address=d.address,
             discount_text=d.discount_text,
             pct_off=d.pct_off,

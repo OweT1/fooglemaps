@@ -17,7 +17,14 @@ from commons.instagram import close_instagram_client
 from telepromos.bot import get_bot
 from telepromos.models import Deal, DealSource
 from telepromos.notifier import notify_new_deals
-from telepromos.routers import admin_router, deals_router, me_router, refresh_router, telegram_router
+from telepromos.routers import (
+    admin_router,
+    deals_admin_router,
+    deals_router,
+    me_router,
+    refresh_router,
+    telegram_router,
+)
 from telepromos.services import ingest_source_posts, sync_deal_sources_from_config
 
 poll_interval_minutes = settings.poll_interval_minutes
@@ -110,6 +117,7 @@ app = FastAPI(
         {"name": "deals", "description": "Food deals listing and detail (GeoJSON for the map)."},
         {"name": "refresh", "description": "Manual ingestion trigger for deal sources."},
         {"name": "admin", "description": "Read-only DB inspection endpoints (X-Admin-Secret required)."},
+        {"name": "admin-deals", "description": "Admin deal management (Telegram admin required)."},
         {"name": "me", "description": "Telegram-authenticated user endpoints."},
         {"name": "telegram", "description": "Telegram bot webhook."},
     ],
@@ -129,6 +137,7 @@ app.add_middleware(
 )
 
 app.include_router(deals_router, prefix="/api/deals")
+app.include_router(deals_admin_router)
 app.include_router(me_router)
 app.include_router(refresh_router, prefix="/api/refresh")
 app.include_router(admin_router)

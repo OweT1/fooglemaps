@@ -16,6 +16,9 @@ class DealSource(Base):
         UUID(as_uuid=True), primary_key=True, server_default=func.gen_random_uuid()
     )
     username: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
+    media_source: Mapped[str] = mapped_column(
+        String(32), nullable=False, server_default="instagram"
+    )
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     last_checked_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True

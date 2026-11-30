@@ -110,3 +110,11 @@ async def get_current_telegram_user(
     await session.commit()
     logger.info("Created telegram user: {}", telegram_id)
     return row
+
+
+async def get_current_admin_user(
+    user: TelegramUser = Depends(get_current_telegram_user),
+) -> TelegramUser:
+    if not user.is_admin:
+        raise HTTPException(status_code=403, detail="Forbidden")
+    return user

@@ -1,8 +1,42 @@
-export function isDealActive(deal) {
+export const DEAL_CATEGORIES = [
+  { key: "food", label: "Food", color: "--color-category-food" },
+  { key: "skincare", label: "Skincare", color: "--color-category-skincare" },
+  {
+    key: "new_openings",
+    label: "New Openings",
+    color: "--color-category-new-openings",
+  },
+  { key: "others", label: "Others", color: "--color-category-others" },
+];
+
+export function categoryMeta(dealOrKey) {
+  const key =
+    typeof dealOrKey === "string" ? dealOrKey : dealOrKey?.category || "others";
+  return (
+    DEAL_CATEGORIES.find((category) => category.key === key) ??
+    DEAL_CATEGORIES[DEAL_CATEGORIES.length - 1]
+  );
+}
+
+export function dealStatus(deal) {
   const now = Date.now();
   const from = deal.valid_from ? new Date(deal.valid_from).getTime() : 0;
   const until = deal.valid_until ? new Date(deal.valid_until).getTime() : Infinity;
-  return from <= now && now <= until;
+  if (until < now) return "expired";
+  if (from > now) return "upcoming";
+  return "active";
+}
+
+export function isDealActive(deal) {
+  return dealStatus(deal) === "active";
+}
+
+export function startsIn(deal) {
+  if (!deal.valid_from) return null;
+  const diff = new Date(deal.valid_from).getTime() - Date.now();
+  if (diff <= 0) return null;
+  const days = Math.max(1, Math.ceil(diff / 86_400_000));
+  return `upcoming in ${days} day${days === 1 ? "" : "s"}`;
 }
 
 export function endsIn(deal) {
@@ -17,6 +51,7 @@ export function endsIn(deal) {
 }
 
 export function dealDuration(deal) {
+  if (dealStatus(deal) === "upcoming") return `From ${formatDate(deal.valid_from)}`;
   if (!deal.valid_until) return "Ongoing";
   return `Until ${formatDate(deal.valid_until)}`;
 }
@@ -35,16 +70,23 @@ export function discountBadge(deal) {
   return null;
 }
 
+function time(value, fallback) {
+  return value ? new Date(value).getTime() : fallback;
+}
+
 export function sortDeals(deals, ordering) {
   const list = [...deals];
-  if (ordering === "ending") {
-    list.sort((a, b) => {
-      const aUntil = a.valid_until ? new Date(a.valid_until).getTime() : Infinity;
-      const bUntil = b.valid_until ? new Date(b.valid_until).getTime() : Infinity;
-      return aUntil - bUntil || new Date(b.created_at || 0) - new Date(a.created_at || 0);
-    });
+  const latest = (a, b) => time(b.created_at, 0) - time(a.created_at, 0);
+  if (ordering === "started") {
+    list.sort((a, b) => time(b.valid_from, 0) - time(a.valid_from, 0) || latest(a, b));
+  } else if (ordering === "starting") {
+    list.sort((a, b) => time(a.valid_from, Infinity) - time(b.valid_from, Infinity) || latest(a, b));
+  } else if (ordering === "recent") {
+    list.sort((a, b) => time(b.valid_until, 0) - time(a.valid_until, 0) || latest(a, b));
+  } else if (ordering === "ending") {
+    list.sort((a, b) => time(a.valid_until, Infinity) - time(b.valid_until, Infinity) || latest(a, b));
   } else {
-    list.sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
+    list.sort(latest);
   }
   return list;
 }

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { apiFetch, isDevMode } from "../api";
 import { initDataUnsafe, webApp } from "../telegram/webApp";
 import CenteredMessage from "../components/CenteredMessage";
@@ -40,8 +41,10 @@ function Toggle({ checked, onChange }) {
 }
 
 export default function MePage() {
+  const navigate = useNavigate();
   const user = initDataUnsafe?.user ?? null;
   const [notify, setNotify] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(isDevMode);
   const [loading, setLoading] = useState(!isDevMode);
 
   useEffect(() => {
@@ -49,7 +52,10 @@ export default function MePage() {
     let cancelled = false;
     apiFetch("/me")
       .then((data) => {
-        if (!cancelled) setNotify(Boolean(data?.notify_enabled));
+        if (!cancelled) {
+          setNotify(Boolean(data?.notify_enabled));
+          setIsAdmin(Boolean(data?.is_admin));
+        }
       })
       .catch(() => {})
       .finally(() => {
@@ -103,6 +109,24 @@ export default function MePage() {
           )}
         </div>
       </section>
+
+      {isAdmin ? (
+        <section className="mt-4 rounded-lg border border-border bg-card">
+          <div className="flex items-center justify-between px-4 py-3.5">
+            <button
+              type="button"
+              className="flex-1 text-left"
+              onClick={() => navigate("/admin/deals")}
+            >
+              <div className="text-sm font-medium text-content">Deals admin</div>
+              <div className="text-xs text-content-muted mt-0.5">
+                Open the deal management page
+              </div>
+            </button>
+            <Toggle checked={false} onChange={() => navigate("/admin/deals")} />
+          </div>
+        </section>
+      ) : null}
 
       {isDevMode ? (
         <p className="mt-4 text-[11px] text-center text-content-muted">

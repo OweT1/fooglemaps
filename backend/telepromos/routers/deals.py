@@ -7,9 +7,10 @@ from sqlalchemy import cast, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from commons.db import get_db_session
-from telepromos.models import Deal, DealPost
+from telepromos.models import Deal, DealPost, DealSource
 from telepromos.schemas import (
     DealDetail,
+    DealSourceCredit,
     GeoJSONFeature,
     GeoJSONFeatureCollection,
     GeoJSONGeometry,
@@ -43,6 +44,7 @@ async def list_deals(
         Deal.id,
         Deal.title,
         Deal.venue_name,
+        Deal.category,
         Deal.address,
         geo_func.ST_Y(_geom_as_geometry).label("lat"),
         geo_func.ST_X(_geom_as_geometry).label("lng"),
@@ -98,6 +100,7 @@ async def list_deals(
                     "id": str(row.id),
                     "title": row.title,
                     "venue_name": row.venue_name,
+                    "category": row.category or "others",
                     "address": row.address,
                     "discount_text": row.discount_text,
                     "pct_off": row.pct_off,
@@ -109,6 +112,19 @@ async def list_deals(
         )
 
     return GeoJSONFeatureCollection(features=features)
+
+
+@router.get("/sources", response_model=list[DealSourceCredit])
+async def list_deal_sources(session: AsyncSession = Depends(get_db_session)):
+    result = await session.execute(
+        select(DealSource.username, DealSource.media_source)
+        .where(DealSource.is_active.is_(True))
+        .order_by(DealSource.media_source.asc(), DealSource.username.asc())
+    )
+    return [
+        DealSourceCredit(username=row.username, media_source=row.media_source)
+        for row in result.all()
+    ]
 
 
 @router.get("/{deal_id}", response_model=DealDetail)
@@ -143,6 +159,7 @@ async def get_deal(deal_id: str, session: AsyncSession = Depends(get_db_session)
         title=deal.title,
         description=deal.description,
         venue_name=deal.venue_name,
+        category=deal.category or "others",
         address=deal.address,
         lat=lat,
         lng=lng,
