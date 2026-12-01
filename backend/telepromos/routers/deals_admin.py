@@ -5,12 +5,16 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
 from geoalchemy2 import Geometry, functions as geo_func
 from geoalchemy2.elements import WKTElement
+from pydantic import BaseModel, Field
 from sqlalchemy import cast, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from commons import settings
 from commons.db import get_db_session
-from telepromos.models import Deal, DealPost
+from telepromos.models import Deal, DealPost, DealSource
+from telepromos.notifier import notify_new_deals
 from telepromos.schemas import AdminDealDetail, AdminDealRow, DealUpdate
+from telepromos.services import ingest_source_posts, sync_deal_sources_from_config
 from telepromos.telegram_auth import get_current_admin_user
 
 router = APIRouter(prefix="/api/admin/deals", tags=["admin-deals"])
@@ -19,6 +23,27 @@ _geom_as_geometry = cast(
     Deal.geom,
     Geometry(geometry_type="POINT", srid=4326, spatial_index=False),
 )
+
+
+class IngestionRequest(BaseModel):
+    source_id: str | None = None
+    posts_limit: int = Field(default=settings.posts_per_creator, ge=1, le=50)
+    notify: bool = True
+
+
+class IngestionResult(BaseModel):
+    source_id: str
+    username: str
+    media_source: str
+    new_deals: int
+    error: str | None = None
+
+
+class IngestionResponse(BaseModel):
+    ingested: dict[str, int]
+    sources: list[IngestionResult]
+    total_new_deals: int
+    notified: bool
 
 
 def _deal_uuid(deal_id: str) -> UUID:
@@ -160,3 +185,86 @@ async def update_admin_deal(
     _, row = await _get_admin_deal(session, deal_id)
     updated_deal, source_shortcode, lat, lng = row
     return _serialize(updated_deal, lat, lng, source_shortcode)
+
+
+@router.post("/ingest", response_model=IngestionResponse, dependencies=[Depends(get_current_admin_user)])
+async def ingest_admin_deals(
+    payload: IngestionRequest,
+    session: AsyncSession = Depends(get_db_session),
+):
+    await sync_deal_sources_from_config(session)
+
+    if payload.source_id:
+        try:
+            source_uuid = UUID(payload.source_id)
+        except ValueError:
+            raise HTTPException(status_code=404, detail="Source not found")
+        source = await session.get(DealSource, source_uuid)
+        if not source:
+            raise HTTPException(status_code=404, detail="Source not found")
+        sources = [source]
+    else:
+        result = await session.execute(
+            select(DealSource)
+            .where(DealSource.is_active == True)  # noqa: E712
+            .order_by(DealSource.username.asc())
+        )
+        sources = result.scalars().all()
+
+    counts: dict[str, int] = {}
+    results: list[IngestionResult] = []
+    new_deals: list[Deal] = []
+
+    for source in sources:
+        if source.media_source != "instagram":
+            results.append(
+                IngestionResult(
+                    source_id=str(source.id),
+                    username=source.username,
+                    media_source=source.media_source,
+                    new_deals=0,
+                    error=f"Unsupported media source: {source.media_source}",
+                )
+            )
+            continue
+
+        try:
+            source_deals = await ingest_source_posts(
+                source, session, posts_limit=payload.posts_limit
+            )
+            counts[source.username] = len(source_deals)
+            new_deals.extend(source_deals)
+            results.append(
+                IngestionResult(
+                    source_id=str(source.id),
+                    username=source.username,
+                    media_source=source.media_source,
+                    new_deals=len(source_deals),
+                )
+            )
+        except Exception as exc:
+            logger.exception("Admin ingestion failed for source {}", source.username)
+            await session.rollback()
+            await sync_deal_sources_from_config(session)
+            counts[source.username] = 0
+            results.append(
+                IngestionResult(
+                    source_id=str(source.id),
+                    username=source.username,
+                    media_source=source.media_source,
+                    new_deals=0,
+                    error=str(exc),
+                )
+            )
+
+    await session.commit()
+    notified = bool(new_deals and payload.notify)
+    if notified:
+        await notify_new_deals(session, new_deals)
+
+    return IngestionResponse(
+        ingested=counts,
+        sources=results,
+        total_new_deals=len(new_deals),
+        notified=notified,
+    )
