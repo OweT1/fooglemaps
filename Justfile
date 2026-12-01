@@ -26,3 +26,7 @@ frontend-telepromos:
   cd frontend/telepromos && npm install && npm run dev
 
 miniapp: frontend-telepromos
+
+# Deployment
+fly-deploy:
+  flyctl deploy -a telepromos -c fly.toml --remote-only
