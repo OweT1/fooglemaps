@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     instagram_deal_creators: str = ""
 
     telegram_bot_token: str | None = None
-    telegram_bot_username: str
+    telegram_bot_username: str = "sg_free_promos_tracker_bot"
     telegram_webhook_secret: str | None = None
     telegram_app_url: str = "http://localhost:5174"
     telegram_initdata_max_age_seconds: int = 86400
