@@ -146,7 +146,10 @@ flyctl secrets set -a telepromos \
 flyctl deploy -a telepromos -c fly.toml --remote-only
 ```
 
-`fly.toml` runs `alembic upgrade head` as a release command. Verify with
+`fly.toml` runs `alembic upgrade head` as a release command and sets
+`ENVIRONMENT=prod`, which disables Swagger UI, ReDoc, and the OpenAPI schema.
+Locally (`ENVIRONMENT=local`), they are available at `/docs` (or `/api/docs`
+when `TELEPROMOS_SERVE_FRONTEND=true`). Verify with
 `https://telepromos.fly.dev/health`.
 
 For CI deploys, add `FLY_API_TOKEN` repo secret and use

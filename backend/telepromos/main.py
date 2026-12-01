@@ -96,9 +96,11 @@ async def lifespan(app: FastAPI):
     await close_session_factory()
 
 
-_docs_url = "/api/docs" if settings.telepromos_serve_frontend else "/docs"
-_redoc_url = "/api/redoc" if settings.telepromos_serve_frontend else "/redoc"
-_openapi_url = "/api/openapi.json" if settings.telepromos_serve_frontend else "/openapi.json"
+_serve_api_docs = settings.should_serve_api_docs()
+_docs_prefix = "/api" if settings.telepromos_serve_frontend else ""
+_docs_url = f"{_docs_prefix}/docs" if _serve_api_docs else None
+_redoc_url = f"{_docs_prefix}/redoc" if _serve_api_docs else None
+_openapi_url = f"{_docs_prefix}/openapi.json" if _serve_api_docs else None
 
 app = FastAPI(
     title="TelePromos API",
@@ -110,8 +112,13 @@ app = FastAPI(
     description=(
         "Backend for TelePromos, the Telegram Mini App for Singapore food deals. "
         "Deals are scraped from Instagram via instagrapi, extracted with an LLM, "
-        "and geocoded to PostGIS points.\n\n"
-        "Interactive docs: [/api/docs](/api/docs) (Swagger UI) and [/api/redoc](/api/redoc) when frontend is served."
+        "and geocoded to PostGIS points."
+        + (
+            "\n\nInteractive docs: [/api/docs](/api/docs) (Swagger UI) and "
+            "[/api/redoc](/api/redoc) when frontend is served."
+            if _serve_api_docs
+            else ""
+        )
     ),
     openapi_tags=[
         {"name": "deals", "description": "Food deals listing and detail (GeoJSON for the map)."},
@@ -161,18 +168,17 @@ async def health():
     return {"status": "ok"}
 
 
-@app.get("/docs", include_in_schema=False)
-async def docs_redirect():
-    return RedirectResponse("/api/docs")
+if _serve_api_docs and settings.telepromos_serve_frontend:
+
+    @app.get("/docs", include_in_schema=False)
+    async def docs_redirect():
+        return RedirectResponse("/api/docs")
 
 
 if settings.telepromos_serve_frontend:
     dist_dir = Path(settings.telepromos_frontend_dist or "frontend/telepromos/dist")
     if dist_dir.is_dir():
         # Serve API docs under /api/* so the SPA can own /
-        app.docs_url = "/api/docs"
-        app.redoc_url = "/api/redoc"
-        app.openapi_url = "/api/openapi.json"
         app.mount("/", StaticFiles(directory=dist_dir, html=True), name="frontend")
         logger.info("Serving TelePromos Mini App frontend from {}", dist_dir)
     else:

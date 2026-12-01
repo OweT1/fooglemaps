@@ -15,6 +15,8 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    environment: str = "local"
+
     poll_interval_minutes: int = 30
     posts_per_creator: int = 10
     instagram_creators: str = ""
@@ -45,6 +47,14 @@ class Settings(BaseSettings):
     instagram_password: str | None = None
 
     openrouter_api_key: str | None = None
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment.strip().lower() in {"prod", "production"}
+
+    def should_serve_api_docs(self) -> bool:
+        """Swagger UI, ReDoc, and the OpenAPI schema are local-only."""
+        return not self.is_production
 
     @property
     def database_url(self) -> str:
