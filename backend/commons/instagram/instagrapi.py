@@ -20,16 +20,22 @@ class InstagrapiClient(InstagramClient):
         if self._logged_in:
             return
 
+        # Supports both login - via traditional username and password or via login session cookie
         username = settings.instagram_username
         password = settings.instagram_password
+        session_cookie = settings.instagram_session_cookie
 
-        if not username or not password:
+        if not ((username and password) or session_cookie):
             raise RuntimeError(
-                "Instagram credentials not configured. Set INSTAGRAM_USERNAME and INSTAGRAM_PASSWORD in environment."
+                "Instagram credentials not configured. Set (INSTAGRAM_USERNAME and INSTAGRAM_PASSWORD) or INSTAGRAM_SESSION_COOKIE in environment."
             )
 
         try:
-            self._client.login(username, password)
+            # We will prefer session cookie over traditional username and password login
+            if session_cookie:
+                self._client.login_by_sessionid(session_cookie)
+            else:
+                self._client.login(username, password)
             self._logged_in = True
             logger.info("Instagram login successful as @{}", username)
         except Exception as e:
