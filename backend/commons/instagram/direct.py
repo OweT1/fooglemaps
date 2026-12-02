@@ -10,7 +10,7 @@ from loguru import logger
 
 from commons import settings
 
-from .commons import InstagramMedia, InstagramUser
+from .models import InstagramMedia, InstagramUser
 from .client import InstagramClient
 
 INSTAGRAM_BASE = "https://www.instagram.com"

@@ -2,12 +2,13 @@ from __future__ import annotations
 
 from datetime import timezone
 from typing import Optional
+import os
 
 from instagrapi import Client
 from loguru import logger
 
 from commons import settings
-from .commons import InstagramMedia, InstagramUser
+from .models import InstagramMedia, InstagramUser
 from .client import InstagramClient
 
 class InstagrapiClient(InstagramClient):
