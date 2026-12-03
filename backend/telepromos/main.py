@@ -5,7 +5,7 @@ from pathlib import Path
 import commons.logger  # noqa: F401  (configures loguru)
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -178,8 +178,19 @@ if _serve_api_docs and settings.telepromos_serve_frontend:
 if settings.telepromos_serve_frontend:
     dist_dir = Path(settings.telepromos_frontend_dist or "frontend/telepromos/dist")
     if dist_dir.is_dir():
-        # Serve API docs under /api/* so the SPA can own /
-        app.mount("/", StaticFiles(directory=dist_dir, html=True), name="frontend")
+        dist_dir = dist_dir.resolve()
+        assets_dir = dist_dir / "assets"
+        if assets_dir.is_dir():
+            app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
+
+        @app.get("/{full_path:path}", include_in_schema=False)
+        async def spa_fallback(full_path: str):
+            if full_path:
+                candidate = (dist_dir / full_path).resolve()
+                if candidate.is_relative_to(dist_dir) and candidate.is_file():
+                    return FileResponse(candidate)
+            return FileResponse(dist_dir / "index.html", headers={"Cache-Control": "no-cache"})
+
         logger.info("Serving TelePromos Mini App frontend from {}", dist_dir)
     else:
         logger.warning(

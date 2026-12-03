@@ -14,7 +14,12 @@ primary_region = "sin"
   ENVIRONMENT = "prod"
   PORT = "8080"
   TELEPROMOS_SERVE_FRONTEND = "true"
+  INSTAGRAM_SESSION_FILE = "/data/instagram_session.json"
   # Set TELEGRAM_APP_URL / TELEPROMOS_CORS_ORIGIN to your real Fly URL via secrets or env.
+
+[mounts]
+  source = "telepromos_data"
+  destination = "/data"
 
 [http_service]
   internal_port = 8080
