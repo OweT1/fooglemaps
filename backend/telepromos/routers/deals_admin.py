@@ -5,6 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
 from geoalchemy2 import Geometry, functions as geo_func
 from geoalchemy2.elements import WKTElement
+from loguru import logger
 from pydantic import BaseModel, Field
 from sqlalchemy import cast, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -29,6 +30,14 @@ class IngestionRequest(BaseModel):
     source_id: str | None = None
     posts_limit: int = Field(default=settings.posts_per_creator, ge=1, le=50)
     notify: bool = True
+
+
+class AdminSourceRow(BaseModel):
+    id: str
+    username: str
+    media_source: str
+    is_active: bool
+    last_checked_at: datetime | None = None
 
 
 class IngestionResult(BaseModel):
@@ -141,6 +150,27 @@ async def list_admin_deals(
     return [
         _serialize(deal, lat, lng, source_shortcode)
         for deal, source_shortcode, lat, lng in result.all()
+    ]
+
+
+@router.get("/sources", response_model=list[AdminSourceRow], dependencies=[Depends(get_current_admin_user)])
+async def list_admin_deal_sources(
+    limit: int = Query(200, ge=1, le=200),
+    session: AsyncSession = Depends(get_db_session),
+):
+    await sync_deal_sources_from_config(session)
+    result = await session.execute(
+        select(DealSource).order_by(DealSource.is_active.desc(), DealSource.username.asc()).limit(limit)
+    )
+    return [
+        AdminSourceRow(
+            id=str(source.id),
+            username=source.username,
+            media_source=source.media_source,
+            is_active=source.is_active,
+            last_checked_at=source.last_checked_at,
+        )
+        for source in result.scalars().all()
     ]
 
 
