@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from typing import Any, Literal, Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -7,6 +7,38 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 class DealSourceCredit(BaseModel):
     username: str
     media_source: Literal["instagram", "telegram"] = "instagram"
+
+
+class DealSourceRow(BaseModel):
+    id: str
+    username: str
+    media_source: str = "instagram"
+    is_active: bool
+    last_checked_at: Optional[datetime] = None
+    created_at: Optional[datetime] = None
+
+
+class DealPostRow(BaseModel):
+    id: str
+    source_id: str
+    shortcode: str
+    caption: Optional[str] = None
+    taken_at: Optional[datetime] = None
+    created_at: Optional[datetime] = None
+
+
+class DealRow(BaseModel):
+    id: str
+    title: str
+    venue_name: str
+    category: str = "others"
+    address: Optional[str] = None
+    discount_text: Optional[str] = None
+    pct_off: Optional[int] = None
+    valid_from: Optional[datetime] = None
+    valid_until: Optional[datetime] = None
+    source_post_id: Optional[str] = None
+    created_at: datetime
 
 
 class DealDetail(BaseModel):
@@ -41,30 +73,6 @@ class DealListRow(BaseModel):
     valid_from: Optional[datetime] = None
     valid_until: Optional[datetime] = None
     source_post_id: Optional[str] = None
-
-
-class AdminDealRow(BaseModel):
-    id: str
-    title: str
-    description: Optional[str] = None
-    venue_name: str
-    category: str = "others"
-    address: Optional[str] = None
-    lat: Optional[float] = None
-    lng: Optional[float] = None
-    discount_text: Optional[str] = None
-    pct_off: Optional[int] = None
-    valid_from: Optional[datetime] = None
-    valid_until: Optional[datetime] = None
-    terms: Optional[str] = None
-    source_post_id: Optional[str] = None
-    source_post_url: Optional[str] = None
-    created_at: datetime
-    updated_at: datetime
-
-
-class AdminDealDetail(AdminDealRow):
-    pass
 
 
 class DealUpdate(BaseModel):
@@ -102,19 +110,3 @@ class DealUpdate(BaseModel):
         if valid_from and valid_until and valid_from > valid_until:
             raise ValueError("valid_from must be before valid_until")
         return self
-
-
-class GeoJSONGeometry(BaseModel):
-    type: str = "Point"
-    coordinates: list[float]
-
-
-class GeoJSONFeature(BaseModel):
-    type: str = "Feature"
-    geometry: GeoJSONGeometry
-    properties: dict[str, Any]
-
-
-class GeoJSONFeatureCollection(BaseModel):
-    type: str = "FeatureCollection"
-    features: list[GeoJSONFeature]
