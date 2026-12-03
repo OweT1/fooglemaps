@@ -144,7 +144,7 @@ export default function MePage() {
 
       {webApp ? (
         <p className="mt-6 text-[11px] text-center text-content-muted">
-          Mini App v0.1.0
+          Mini App v0.2.0
         </p>
       ) : null}
     </div>
