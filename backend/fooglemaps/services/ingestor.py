@@ -1,13 +1,13 @@
 from datetime import datetime, timezone
 
 from geoalchemy2 import WKTElement
-from commons.logger import logger
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from commons.geocoder import geocode_location
 from commons.instagram import get_instagram_client
+from commons.logger import logger
 from fooglemaps.models import Creator, InstagramPost, FoodPlace, FoodPlaceCuisine
 
 from .cuisines import CUISINES_LOOKUP, MAX_CUISINES_PER_PLACE

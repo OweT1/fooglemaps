@@ -1,8 +1,8 @@
 import httpx
-from commons.logger import logger
 from typing import Optional
 
 from commons import settings
+from commons.logger import logger
 
 
 async def geocode_location(location_name: str) -> tuple[Optional[float], Optional[float], Optional[str]]:

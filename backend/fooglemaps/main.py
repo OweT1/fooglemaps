@@ -3,12 +3,12 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
 import commons.logger
-from commons.logger import logger
 from sqlalchemy import select
 
 from commons import settings
 from commons.db import get_session_factory, close_session_factory, get_db_session
 from commons.instagram import close_instagram_client
+from commons.logger import logger
 from fooglemaps.models import Creator
 from fooglemaps.services import ingest_creator_posts
 from sqlalchemy.ext.asyncio import AsyncSession

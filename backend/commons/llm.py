@@ -1,7 +1,7 @@
-from commons.logger import logger
 from openai import AsyncOpenAI
 
 from commons import settings
+from commons.logger import logger
 
 # Free Nemotron models on OpenRouter, tried in order when extraction fails.
 OPENROUTER_EXTRACTION_MODELS: list[str] = [

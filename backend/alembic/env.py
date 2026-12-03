@@ -1,7 +1,6 @@
 import asyncio
 from logging.config import fileConfig
 
-from commons.logger import logger
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
@@ -14,6 +13,7 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 from commons.db import Base
+from commons.logger import logger
 import fooglemaps.models  # noqa: F401  (registers tables on Base.metadata)
 import telepromos.models  # noqa: F401  (registers tables on Base.metadata)
 target_metadata = Base.metadata

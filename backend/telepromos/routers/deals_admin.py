@@ -5,12 +5,12 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
 from geoalchemy2 import Geometry, functions as geo_func
 from geoalchemy2.elements import WKTElement
-from commons.logger import logger
 from sqlalchemy import cast, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from commons import settings
 from commons.db import get_db_session
+from commons.logger import logger
 from telepromos.models import Deal, DealPost, DealSource
 from telepromos.notifier import notify_new_deals
 from telepromos.schemas import AdminDealDetail, AdminDealRow, AdminSourceRow, DealUpdate, IngestionRequest, IngestionResponse, IngestionResult

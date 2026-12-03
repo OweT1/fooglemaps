@@ -1,11 +1,11 @@
 import hmac
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from commons.logger import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from commons import settings
 from commons.db import get_db_session
+from commons.logger import logger
 from telepromos.bot import get_bot
 
 router = APIRouter(tags=["telegram"])

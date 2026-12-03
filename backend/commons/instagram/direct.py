@@ -6,9 +6,9 @@ from typing import Optional
 
 import httpx
 from httpx_curl_cffi import AsyncCurlTransport
-from commons.logger import logger
 
 from commons import settings
+from commons.logger import logger
 
 from .models import InstagramMedia, InstagramUser
 from .client import InstagramClient

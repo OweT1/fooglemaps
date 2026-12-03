@@ -1,9 +1,9 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
-from commons.logger import logger
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from commons.db import get_db_session
+from commons.logger import logger
 from fooglemaps.models import InstagramPost
 from fooglemaps.schemas import InstagramPostResponse
 

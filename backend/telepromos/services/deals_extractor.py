@@ -2,13 +2,13 @@ import asyncio
 import json
 from datetime import datetime
 
-from commons.logger import logger
 from pydantic import BaseModel
 
 from commons.llm import (
     get_async_openrouter_client,
     OPENROUTER_EXTRACTION_MODELS
 )
+from commons.logger import logger
 
 EXTRACTION_PROMPT = """You are a deals extractor for Singapore Instagram captions. Given a caption, extract the promotion/deal being advertised.
 

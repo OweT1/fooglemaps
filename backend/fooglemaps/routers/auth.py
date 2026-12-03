@@ -1,10 +1,10 @@
 from fastapi import APIRouter, Depends, HTTPException
-from commons.logger import logger
 from sqlalchemy import select, func
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from commons.db import get_db_session
+from commons.logger import logger
 from fooglemaps.deps import verify_google_token
 from fooglemaps.models import User, UserSettings
 from fooglemaps.schemas import LoginResponse, SettingsResponse, UserResponse
