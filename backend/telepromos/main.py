@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import commons.logger  # noqa: F401  (configures loguru)
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -185,6 +185,8 @@ if settings.telepromos_serve_frontend:
 
         @app.get("/{full_path:path}", include_in_schema=False)
         async def spa_fallback(full_path: str):
+            if full_path.startswith("api/") or full_path.startswith("telegram/"):
+                raise HTTPException(status_code=404, detail="Not found")
             if full_path:
                 candidate = (dist_dir / full_path).resolve()
                 if candidate.is_relative_to(dist_dir) and candidate.is_file():
