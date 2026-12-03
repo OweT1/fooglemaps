@@ -43,6 +43,7 @@ class Settings(BaseSettings):
     google_maps_api_key: str | None = None
 
     instagram_session_cookie: str | None = None
+    instagram_session_file: str | None = None
     instagram_username: str | None = None
     instagram_password: str | None = None
 

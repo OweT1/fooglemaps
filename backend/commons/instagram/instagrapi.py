@@ -1,51 +1,156 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import timezone
-from typing import Optional
-import os
+from pathlib import Path
+from typing import Any, Optional
 
 from instagrapi import Client
+from instagrapi.exceptions import ClientLoginRequired, LoginRequired
 from loguru import logger
 
 from commons import settings
 from .models import InstagramMedia, InstagramUser
 from .client import InstagramClient
 
+_SESSION_EXPIRED = (LoginRequired, ClientLoginRequired)
+
+
 class InstagrapiClient(InstagramClient):
     def __init__(self) -> None:
         self._client = Client()
         self._logged_in = False
+        self._lock = asyncio.Lock()
+        # Anchor the session file next to the backend package instead of the
+        # process CWD so it is reused no matter where the app is launched from.
+        default_path = Path(__file__).resolve().parents[2] / "conf" / "session.json"
+        self._session_file = (
+            Path(settings.instagram_session_file)
+            if settings.instagram_session_file
+            else default_path
+        )
 
-    async def _ensure_session(self) -> None:
-        if self._logged_in:
-            return
+    @staticmethod
+    def _normalize_sessionid(sessionid: str) -> str:
+        """Accept a bare sessionid or the full ``sessionid=...; ...`` cookie string."""
+        value = sessionid.strip().strip('"').strip("'")
+        if value.startswith("sessionid="):
+            value = value.split("=", 1)[1]
+        return value.split(";", 1)[0].strip()
 
+    def _persist_session(self) -> None:
+        try:
+            self._session_file.parent.mkdir(parents=True, exist_ok=True)
+            self._client.dump_settings(self._session_file)
+        except Exception as e:
+            logger.warning(
+                "Failed to persist Instagram session to {}: {}", self._session_file, e
+            )
+
+    def _login(self, force: bool = False) -> None:
         # Supports both login - via traditional username and password or via login session cookie
         username = settings.instagram_username
         password = settings.instagram_password
         session_cookie = settings.instagram_session_cookie
+        sessionid = self._normalize_sessionid(session_cookie) if session_cookie else ""
 
-        if not ((username and password) or session_cookie):
+        has_credentials = bool(username and password)
+        has_session_cookie = bool(sessionid)
+        self._session_file.parent.mkdir(parents=True, exist_ok=True)
+
+        # A forced refresh means the previous session was rejected, so start
+        # from a clean client before restoring the device profile below.
+        if force:
+            self._client = Client()
+
+        # Restore the device fingerprint and last known cookies. Keeping a
+        # stable device profile is what keeps Instagram from invalidating the
+        # session in the first place.
+        loaded = False
+        if self._session_file.exists():
+            try:
+                self._client.load_settings(self._session_file, override_app_version=True)
+                loaded = True
+            except Exception as e:
+                logger.warning(
+                    "Failed to load Instagram session file {}: {}", self._session_file, e
+                )
+
+        if not (has_credentials or has_session_cookie or loaded):
             raise RuntimeError(
                 "Instagram credentials not configured. Set (INSTAGRAM_USERNAME and INSTAGRAM_PASSWORD) or INSTAGRAM_SESSION_COOKIE in environment."
             )
 
         try:
-            # We will prefer session cookie over traditional username and password login
-            if session_cookie:
-                self._client.login_by_sessionid(session_cookie)
+            if has_session_cookie:
+                if loaded and not force:
+                    try:
+                        self._client.account_info()
+                    except _SESSION_EXPIRED:
+                        logger.warning("Saved Instagram session expired, using configured cookie")
+                        self._client.login_by_sessionid(sessionid)
+                else:
+                    self._client.login_by_sessionid(sessionid)
+            elif has_credentials:
+                # login() validates a loaded session and transparently
+                # re-authenticates with the credentials once it expires.
+                # relogin=True forces a fresh session after a rejection.
+                self._client.login(username, password, relogin=force)
             else:
-                self._client.login(username, password)
-            self._logged_in = True
-            logger.info("Instagram login successful as @{}", username)
-        except Exception as e:
-            logger.error("Instagram login failed: {}", e)
-            raise
+                # Only a persisted session is available; make sure it still works.
+                self._client.account_info()
+        except _SESSION_EXPIRED:
+            logger.warning("Instagram session expired, re-authenticating")
+            if has_credentials:
+                self._client.login(username, password, relogin=True)
+            elif has_session_cookie:
+                self._client = Client()
+                self._client.login_by_sessionid(sessionid)
+            else:
+                raise RuntimeError(
+                    "Instagram session expired and no credentials are configured to renew it."
+                ) from None
 
-    async def lookup_user(self, username: str) -> InstagramUser:
+        self._logged_in = True
+        self._persist_session()
+        logger.info(
+            "Instagram login successful as @{}",
+            getattr(self._client, "username", None) or username or "session",
+        )
+
+    async def _ensure_session(self, force: bool = False) -> None:
+        if self._logged_in and not force:
+            return
+
+        async with self._lock:
+            if self._logged_in and not force:
+                return
+            self._logged_in = False
+            try:
+                await asyncio.to_thread(self._login, force)
+            except Exception as e:
+                logger.error("Instagram login failed: {}", e)
+                raise
+
+    async def _call(self, method_name: str, *args: Any, **kwargs: Any) -> Any:
+        """Run a synchronous instagrapi call, re-authenticating if the session expired."""
         await self._ensure_session()
         try:
-            user = self._client.user_info_by_username(username)
+            return await asyncio.to_thread(
+                lambda: getattr(self._client, method_name)(*args, **kwargs)
+            )
+        except _SESSION_EXPIRED:
+            logger.warning(
+                "Instagram session expired during {}; re-authenticating", method_name
+            )
+            await self._ensure_session(force=True)
+            return await asyncio.to_thread(
+                lambda: getattr(self._client, method_name)(*args, **kwargs)
+            )
+
+    async def lookup_user(self, username: str) -> InstagramUser:
+        try:
+            user = await self._call("user_info_by_username", username)
             return InstagramUser(
                 pk=str(user.pk),
                 username=user.username,
@@ -64,16 +169,14 @@ class InstagrapiClient(InstagramClient):
         count: int = 12,
         max_id: Optional[str] = None,
     ) -> tuple[list[InstagramMedia], Optional[str]]:
-        await self._ensure_session()
-
         user_id = username_or_id
         if not username_or_id.isdigit():
             user = await self.lookup_user(username_or_id)
             user_id = user.pk
 
         try:
-            medias, next_cursor = self._client.user_medias_paginated(
-                user_id, amount=count, end_cursor=max_id or ""
+            medias, next_cursor = await self._call(
+                "user_medias_paginated", user_id, amount=count, end_cursor=max_id or ""
             )
             media_list = []
             for media in medias:
@@ -201,10 +304,11 @@ class InstagrapiClient(InstagramClient):
             return None
 
     async def close(self) -> None:
-        try:
-            self._client.logout()
-        except Exception:
-            pass
+        # Never call logout() here: instagrapi's logout revokes the sessionid
+        # server-side, which is exactly what makes the saved session expire.
+        if self._logged_in:
+            await asyncio.to_thread(self._persist_session)
+        self._logged_in = False
 
 
 _instance: Optional[InstagramClient] = None
