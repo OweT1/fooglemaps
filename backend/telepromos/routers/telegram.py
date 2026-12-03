@@ -1,7 +1,7 @@
 import hmac
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from loguru import logger
+from commons.logger import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from commons import settings

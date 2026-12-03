@@ -7,7 +7,7 @@ from typing import Any, Optional
 
 from instagrapi import Client
 from instagrapi.exceptions import ClientLoginRequired, LoginRequired
-from loguru import logger
+from commons.logger import logger
 
 from commons import settings
 from .models import InstagramMedia, InstagramUser

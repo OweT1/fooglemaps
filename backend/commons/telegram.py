@@ -1,7 +1,7 @@
 from functools import lru_cache
 
 import httpx
-from loguru import logger
+from commons.logger import logger
 
 from commons import settings
 

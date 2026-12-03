@@ -1,5 +1,5 @@
 import httpx
-from loguru import logger
+from commons.logger import logger
 from typing import Optional
 
 from commons import settings

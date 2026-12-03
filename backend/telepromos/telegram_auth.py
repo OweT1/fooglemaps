@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from urllib.parse import parse_qsl, urlencode
 
 from fastapi import Depends, HTTPException, Request
-from loguru import logger
+from commons.logger import logger
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 

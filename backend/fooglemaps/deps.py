@@ -1,7 +1,7 @@
 import requests
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPBearer
-from loguru import logger
+from commons.logger import logger
 
 security = HTTPBearer(auto_error=False)
 

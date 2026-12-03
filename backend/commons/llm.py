@@ -1,4 +1,4 @@
-from loguru import logger
+from commons.logger import logger
 from openai import AsyncOpenAI
 
 from commons import settings

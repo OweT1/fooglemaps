@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends
-from loguru import logger
+from commons.logger import logger
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 

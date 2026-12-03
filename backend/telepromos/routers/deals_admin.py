@@ -5,8 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
 from geoalchemy2 import Geometry, functions as geo_func
 from geoalchemy2.elements import WKTElement
-from loguru import logger
-from pydantic import BaseModel, Field
+from commons.logger import logger
 from sqlalchemy import cast, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,7 +13,7 @@ from commons import settings
 from commons.db import get_db_session
 from telepromos.models import Deal, DealPost, DealSource
 from telepromos.notifier import notify_new_deals
-from telepromos.schemas import AdminDealDetail, AdminDealRow, DealUpdate
+from telepromos.schemas import AdminDealDetail, AdminDealRow, AdminSourceRow, DealUpdate, IngestionRequest, IngestionResponse, IngestionResult
 from telepromos.services import ingest_source_posts, sync_deal_sources_from_config
 from telepromos.telegram_auth import get_current_admin_user
 
@@ -24,35 +23,6 @@ _geom_as_geometry = cast(
     Deal.geom,
     Geometry(geometry_type="POINT", srid=4326, spatial_index=False),
 )
-
-
-class IngestionRequest(BaseModel):
-    source_id: str | None = None
-    posts_limit: int = Field(default=settings.posts_per_creator, ge=1, le=50)
-    notify: bool = True
-
-
-class AdminSourceRow(BaseModel):
-    id: str
-    username: str
-    media_source: str
-    is_active: bool
-    last_checked_at: datetime | None = None
-
-
-class IngestionResult(BaseModel):
-    source_id: str
-    username: str
-    media_source: str
-    new_deals: int
-    error: str | None = None
-
-
-class IngestionResponse(BaseModel):
-    ingested: dict[str, int]
-    sources: list[IngestionResult]
-    total_new_deals: int
-    notified: bool
 
 
 def _deal_uuid(deal_id: str) -> UUID:

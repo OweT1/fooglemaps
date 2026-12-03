@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 
 from geoalchemy2 import WKTElement
-from loguru import logger
+from commons.logger import logger
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession

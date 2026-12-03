@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
-from loguru import logger
+from commons.logger import logger
 from sqlalchemy import select, func
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession

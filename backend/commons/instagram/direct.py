@@ -6,7 +6,7 @@ from typing import Optional
 
 import httpx
 from httpx_curl_cffi import AsyncCurlTransport
-from loguru import logger
+from commons.logger import logger
 
 from commons import settings
 
