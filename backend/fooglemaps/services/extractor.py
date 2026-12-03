@@ -1,10 +1,10 @@
 import asyncio
 import json
 
-from loguru import logger
 
 from commons.llm import get_async_openrouter_client
 from commons.llm import OPENROUTER_EXTRACTION_MODELS
+from commons.logger import logger
 
 from .cuisines import CUISINES, CUISINES_LOOKUP, MAX_CUISINES_PER_PLACE
 

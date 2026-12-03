@@ -1,13 +1,13 @@
 from datetime import datetime, timezone
 
 from geoalchemy2 import WKTElement
-from loguru import logger
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from commons import settings
 from commons.geocoder import geocode_location
 from commons.instagram import get_instagram_client
+from commons.logger import logger
 from telepromos.models import Deal, DealPost, DealSource
 
 from .deals_extractor import extract_deal_from_caption

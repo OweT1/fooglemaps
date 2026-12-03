@@ -6,12 +6,12 @@ from datetime import datetime, timezone
 from urllib.parse import parse_qsl, urlencode
 
 from fastapi import Depends, HTTPException, Request
-from loguru import logger
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from commons import settings
 from commons.db import get_db_session
+from commons.logger import logger
 from telepromos.models import TelegramUser
 
 

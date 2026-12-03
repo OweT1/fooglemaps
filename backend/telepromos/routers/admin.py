@@ -1,63 +1,15 @@
 from datetime import datetime, timezone
-from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
-from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from commons import settings
 from commons.db import get_db_session
+from telepromos.schemas import DealRow, DealSourceRow, DealPostRow, AdminOverview, TelegramUserRow
 from telepromos.models import Deal, DealPost, DealSource, TelegramUser
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
-
-
-class DealSourceRow(BaseModel):
-    id: str
-    username: str
-    media_source: Literal["instagram", "telegram"] = "instagram"
-    is_active: bool
-    last_checked_at: Optional[datetime] = None
-    created_at: Optional[datetime] = None
-
-
-class DealPostRow(BaseModel):
-    id: str
-    source_id: str
-    shortcode: str
-    caption: Optional[str] = None
-    taken_at: Optional[datetime] = None
-    created_at: Optional[datetime] = None
-
-
-class DealRow(BaseModel):
-    id: str
-    title: str
-    venue_name: str
-    category: str = "others"
-    address: Optional[str] = None
-    discount_text: Optional[str] = None
-    pct_off: Optional[int] = None
-    valid_from: Optional[datetime] = None
-    valid_until: Optional[datetime] = None
-    source_post_id: Optional[str] = None
-    created_at: datetime
-
-
-class TelegramUserRow(BaseModel):
-    id: str
-    telegram_id: int
-    chat_id: Optional[int] = None
-    username: Optional[str] = None
-    first_name: Optional[str] = None
-    notify_enabled: bool
-    created_at: Optional[datetime] = None
-
-
-class AdminOverview(BaseModel):
-    now_utc: datetime
-    counts: dict[str, int]
 
 
 def require_admin(x_admin_secret: str | None = Header(default=None, alias="X-Admin-Secret")) -> None:

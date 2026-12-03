@@ -7,13 +7,13 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from loguru import logger
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from commons import settings
 from commons.db import get_session_factory, close_session_factory
 from commons.instagram import close_instagram_client
+from commons.logger import logger
 from telepromos.bot import get_bot
 from telepromos.models import Deal, DealSource
 from telepromos.notifier import notify_new_deals
@@ -104,7 +104,7 @@ _openapi_url = f"{_docs_prefix}/openapi.json" if _serve_api_docs else None
 
 app = FastAPI(
     title="TelePromos API",
-    version="0.1.0",
+    version="0.2.0",
     lifespan=lifespan,
     docs_url=_docs_url,
     redoc_url=_redoc_url,

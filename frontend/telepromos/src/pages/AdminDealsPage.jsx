@@ -113,7 +113,7 @@ export default function AdminDealsPage() {
             { id: "fixture-1", username: "sgfooddeals", media_source: "instagram", is_active: true },
             { id: "fixture-2", username: "promoalerts", media_source: "telegram", is_active: true },
           ]
-        : await apiFetch("/admin/sources?limit=200");
+        : await apiFetch("/admin/deals/sources?limit=200");
       setSources(data);
     } catch (e) {
       setIngestError(e.message);
@@ -190,17 +190,17 @@ export default function AdminDealsPage() {
             Review and edit deal configuration
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex gap-2 rounded-lg border border-border bg-card p-2">
           <button
             type="button"
-            className="rounded-md border border-border px-3 py-1.5 text-xs font-medium text-content-secondary"
+            className="rounded-md border border-border bg-surface px-3 py-1.5 text-xs font-medium text-content-secondary"
             onClick={openIngest}
           >
             Ingest data
           </button>
           <button
             type="button"
-            className="rounded-md border border-border px-3 py-1.5 text-xs font-medium text-content-secondary"
+            className="rounded-md border border-border bg-surface px-3 py-1.5 text-xs font-medium text-content-secondary"
             onClick={() => setReloadKey((key) => key + 1)}
           >
             Refresh

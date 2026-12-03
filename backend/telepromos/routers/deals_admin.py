@@ -5,15 +5,15 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
 from geoalchemy2 import Geometry, functions as geo_func
 from geoalchemy2.elements import WKTElement
-from pydantic import BaseModel, Field
 from sqlalchemy import cast, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from commons import settings
 from commons.db import get_db_session
+from commons.logger import logger
 from telepromos.models import Deal, DealPost, DealSource
 from telepromos.notifier import notify_new_deals
-from telepromos.schemas import AdminDealDetail, AdminDealRow, DealUpdate
+from telepromos.schemas import AdminDealDetail, AdminDealRow, AdminSourceRow, DealUpdate, IngestionRequest, IngestionResponse, IngestionResult
 from telepromos.services import ingest_source_posts, sync_deal_sources_from_config
 from telepromos.telegram_auth import get_current_admin_user
 
@@ -23,27 +23,6 @@ _geom_as_geometry = cast(
     Deal.geom,
     Geometry(geometry_type="POINT", srid=4326, spatial_index=False),
 )
-
-
-class IngestionRequest(BaseModel):
-    source_id: str | None = None
-    posts_limit: int = Field(default=settings.posts_per_creator, ge=1, le=50)
-    notify: bool = True
-
-
-class IngestionResult(BaseModel):
-    source_id: str
-    username: str
-    media_source: str
-    new_deals: int
-    error: str | None = None
-
-
-class IngestionResponse(BaseModel):
-    ingested: dict[str, int]
-    sources: list[IngestionResult]
-    total_new_deals: int
-    notified: bool
 
 
 def _deal_uuid(deal_id: str) -> UUID:
@@ -141,6 +120,27 @@ async def list_admin_deals(
     return [
         _serialize(deal, lat, lng, source_shortcode)
         for deal, source_shortcode, lat, lng in result.all()
+    ]
+
+
+@router.get("/sources", response_model=list[AdminSourceRow], dependencies=[Depends(get_current_admin_user)])
+async def list_admin_deal_sources(
+    limit: int = Query(200, ge=1, le=200),
+    session: AsyncSession = Depends(get_db_session),
+):
+    await sync_deal_sources_from_config(session)
+    result = await session.execute(
+        select(DealSource).order_by(DealSource.is_active.desc(), DealSource.username.asc()).limit(limit)
+    )
+    return [
+        AdminSourceRow(
+            id=str(source.id),
+            username=source.username,
+            media_source=source.media_source,
+            is_active=source.is_active,
+            last_checked_at=source.last_checked_at,
+        )
+        for source in result.scalars().all()
     ]
 
 

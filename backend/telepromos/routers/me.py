@@ -1,16 +1,12 @@
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from commons.db import get_db_session
 from telepromos.telegram_auth import get_current_telegram_user
 from telepromos.models import TelegramUser
+from telepromos.schemas import UpdateNotifications
 
 router = APIRouter(prefix="/api/me", tags=["me"])
-
-
-class UpdateNotifications(BaseModel):
-    notify_enabled: bool
 
 
 @router.get("")

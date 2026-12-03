@@ -112,19 +112,27 @@ export default function MePage() {
 
       {isAdmin ? (
         <section className="mt-4 rounded-lg border border-border bg-card">
-          <div className="flex items-center justify-between px-4 py-3.5">
-            <button
-              type="button"
-              className="flex-1 text-left"
-              onClick={() => navigate("/admin/deals")}
-            >
+          <button
+            type="button"
+            className="flex w-full items-center justify-between px-4 py-3.5 text-left"
+            onClick={() => navigate("/admin/deals")}
+          >
+            <div>
               <div className="text-sm font-medium text-content">Deals admin</div>
               <div className="text-xs text-content-muted mt-0.5">
                 Open the deal management page
               </div>
-            </button>
-            <Toggle checked={false} onChange={() => navigate("/admin/deals")} />
-          </div>
+            </div>
+            <span
+              className="flex h-8 w-8 items-center justify-center rounded-md border border-border text-content-secondary"
+              aria-hidden="true"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M7 17 17 7" />
+                <path d="M7 7h10v10" />
+              </svg>
+            </span>
+          </button>
         </section>
       ) : null}
 
@@ -136,7 +144,7 @@ export default function MePage() {
 
       {webApp ? (
         <p className="mt-6 text-[11px] text-center text-content-muted">
-          Mini App v0.1.0
+          Mini App v0.2.0
         </p>
       ) : null}
     </div>

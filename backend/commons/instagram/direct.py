@@ -6,11 +6,11 @@ from typing import Optional
 
 import httpx
 from httpx_curl_cffi import AsyncCurlTransport
-from loguru import logger
 
 from commons import settings
+from commons.logger import logger
 
-from .commons import InstagramMedia, InstagramUser
+from .models import InstagramMedia, InstagramUser
 from .client import InstagramClient
 
 INSTAGRAM_BASE = "https://www.instagram.com"

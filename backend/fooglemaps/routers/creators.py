@@ -1,9 +1,9 @@
 from fastapi import APIRouter, Depends
-from loguru import logger
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from commons.db import get_db_session
+from commons.logger import logger
 from fooglemaps.models import Creator
 from fooglemaps.schemas import CreatorResponse
 

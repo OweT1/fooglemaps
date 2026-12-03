@@ -2,11 +2,11 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 from geoalchemy2 import Geometry, functions as geo_func
-from loguru import logger
 from sqlalchemy import cast, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from commons.db import get_db_session
+from commons.logger import logger
 from fooglemaps.models import FoodPlace, FoodPlaceCuisine
 from fooglemaps.schemas import (
     GeoJSONFeature,

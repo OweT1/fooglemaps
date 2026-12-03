@@ -1,4 +1,4 @@
-from .commons import (
+from .models import (
   InstagramMedia,
   InstagramUser
 )

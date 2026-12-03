@@ -3,7 +3,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import Optional
 
-from .commons import InstagramMedia, InstagramUser
+from .models import InstagramMedia, InstagramUser
 
 class InstagramClient(ABC):
   

@@ -1,9 +1,9 @@
 from functools import lru_cache
 
 import httpx
-from loguru import logger
 
 from commons import settings
+from commons.logger import logger
 
 
 class TelegramBot:

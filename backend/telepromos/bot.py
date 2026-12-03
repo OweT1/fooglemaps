@@ -1,12 +1,12 @@
 from functools import lru_cache
 from uuid import UUID
 
-from loguru import logger
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from commons import settings
 from commons.telegram import TelegramBot
+from commons.logger import logger
 from telepromos.models import Deal, TelegramUser
 
 
