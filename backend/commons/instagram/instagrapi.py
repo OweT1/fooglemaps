@@ -23,7 +23,7 @@ class InstagrapiClient(InstagramClient):
         self._lock = asyncio.Lock()
         # Anchor the session file next to the backend package instead of the
         # process CWD so it is reused no matter where the app is launched from.
-        default_path = Path(__file__).resolve().parents[2] / "conf" / "session.json"
+        default_path = Path(__file__).resolve().parents[2] / "data" / "instagram_session.json"
         self._session_file = (
             Path(settings.instagram_session_file)
             if settings.instagram_session_file
@@ -48,7 +48,8 @@ class InstagrapiClient(InstagramClient):
             )
 
     def _login(self, force: bool = False) -> None:
-        # Supports both login - via traditional username and password or via login session cookie
+        # Prefers credentials when available, unless INSTAGRAM_FORCE_SESSION_COOKIE is true.
+        # Cookie-only deployments can seed/override via INSTAGRAM_SESSION_COOKIE.
         username = settings.instagram_username
         password = settings.instagram_password
         session_cookie = settings.instagram_session_cookie
@@ -56,18 +57,20 @@ class InstagrapiClient(InstagramClient):
 
         has_credentials = bool(username and password)
         has_session_cookie = bool(sessionid)
+        force_session_cookie = bool(settings.instagram_force_session_cookie and has_session_cookie)
         self._session_file.parent.mkdir(parents=True, exist_ok=True)
 
         # A forced refresh means the previous session was rejected, so start
         # from a clean client before restoring the device profile below.
-        if force:
+        # An explicit cookie-force also discards stale persisted session state.
+        if force or force_session_cookie:
             self._client = Client()
 
         # Restore the device fingerprint and last known cookies. Keeping a
         # stable device profile is what keeps Instagram from invalidating the
         # session in the first place.
         loaded = False
-        if self._session_file.exists():
+        if self._session_file.exists() and not force_session_cookie:
             try:
                 self._client.load_settings(self._session_file, override_app_version=True)
                 loaded = True
@@ -82,26 +85,33 @@ class InstagrapiClient(InstagramClient):
             )
 
         try:
-            if has_session_cookie:
-                if loaded and not force:
-                    try:
-                        self._client.account_info()
-                    except _SESSION_EXPIRED:
-                        logger.warning("Saved Instagram session expired, using configured cookie")
-                        self._client.login_by_sessionid(sessionid)
-                else:
+            if has_session_cookie and (force_session_cookie or not (loaded or has_credentials)):
+                if force_session_cookie:
+                    logger.info("Forcing Instagram login using INSTAGRAM_SESSION_COOKIE")
+                self._client.login_by_sessionid(sessionid)
+            elif has_session_cookie and loaded and not has_credentials:
+                try:
+                    self._client.account_info()
+                except _SESSION_EXPIRED:
+                    logger.warning("Saved Instagram session expired, using configured cookie")
+                    self._client = Client()
                     self._client.login_by_sessionid(sessionid)
             elif has_credentials:
                 # login() validates a loaded session and transparently
                 # re-authenticates with the credentials once it expires.
                 # relogin=True forces a fresh session after a rejection.
                 self._client.login(username, password, relogin=force)
+            elif has_session_cookie:
+                self._client.login_by_sessionid(sessionid)
             else:
                 # Only a persisted session is available; make sure it still works.
                 self._client.account_info()
         except _SESSION_EXPIRED:
             logger.warning("Instagram session expired, re-authenticating")
-            if has_credentials:
+            if has_session_cookie and (force_session_cookie or not has_credentials):
+                self._client = Client()
+                self._client.login_by_sessionid(sessionid)
+            elif has_credentials:
                 self._client.login(username, password, relogin=True)
             elif has_session_cookie:
                 self._client = Client()
