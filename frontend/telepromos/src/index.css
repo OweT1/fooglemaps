@@ -159,6 +159,19 @@
     margin: 0 auto 10px;
   }
 
+  .deal-cluster {
+    background: color-mix(in srgb, var(--color-primary) 22%, var(--color-card-bg));
+    border: 2px solid var(--color-primary);
+    color: var(--color-primary);
+    border-radius: 999px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 800;
+    font-size: 12px;
+    box-shadow: 0 2px 6px rgba(0,0,0,.25);
+  }
+
 
 @layer components {
   .bottom-nav {

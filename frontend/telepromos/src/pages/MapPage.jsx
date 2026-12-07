@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { MapContainer, TileLayer, Marker, useMap } from "react-leaflet";
+import MarkerClusterGroup from "react-leaflet-cluster";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { useDeals } from "../context/DealsContext";
 import CenteredMessage from "../components/CenteredMessage";
-import { categoryMeta, dealStatus, endsIn, formatDate, startsIn, timeLabel } from "../utils/deal";
+import { DEAL_CATEGORIES, categoryMeta, dealStatus, endsIn, formatDate, startsIn, timeLabel } from "../utils/deal";
 
 const SINGAPORE = [1.3521, 103.8198];
 
@@ -45,18 +46,27 @@ function markerIcon(deal, selected) {
   });
 }
 
-function Recenter({ selected }) {
+function MapController({ selected, fitToken, bounds }) {
   const map = useMap();
   useEffect(() => {
     if (selected?.lat != null && selected?.lng != null) {
       map.panTo([selected.lat, selected.lng], { animate: true });
     }
   }, [map, selected?.id]);
+  useEffect(() => {
+    if (!fitToken || !bounds || bounds.length === 0) return;
+    if (bounds.length === 1) {
+      map.setView(bounds[0], 15, { animate: true });
+    } else {
+      map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
+    }
+  }, [fitToken]); // eslint-disable-line react-hooks/exhaustive-deps
   return null;
 }
 
 function PreviewSheet({ deal, onClose }) {
   const navigate = useNavigate();
+  const [copied, setCopied] = useState(false);
   if (!deal) return null;
   const category = categoryMeta(deal);
   const status = statusMeta(deal);
@@ -65,6 +75,22 @@ function PreviewSheet({ deal, onClose }) {
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
     [deal.venue_name, deal.address].filter(Boolean).join(" "),
   )}`;
+  const shareUrl = `${window.location.origin}${window.location.pathname}#/map?deal=${encodeURIComponent(deal.id)}`;
+
+  async function share() {
+    const text = `${deal.title} @ ${deal.venue_name}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: deal.title, text, url: shareUrl });
+        return;
+      }
+    } catch (_) {}
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch (_) {}
+  }
 
   return (
     <div className="map-preview" role="dialog" aria-label="Deal preview">
@@ -103,25 +129,18 @@ function PreviewSheet({ deal, onClose }) {
         >
           View details
         </button>
-        <a
-          className="rounded-md border border-border px-3 py-2 text-xs font-semibold text-content-secondary"
-          href={mapsUrl}
-          target="_blank"
-          rel="noreferrer"
-        >
+        <a className="rounded-md border border-border px-3 py-2 text-xs font-semibold text-content-secondary" href={mapsUrl} target="_blank" rel="noreferrer">
           Directions
         </a>
-        {deal.source_post_url ? (
-          <a
-            className="rounded-md border border-border px-3 py-2 text-xs font-semibold text-content-secondary"
-            href={deal.source_post_url}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Source
-          </a>
-        ) : null}
+        <button type="button" className="rounded-md border border-border px-3 py-2 text-xs font-semibold text-content-secondary" onClick={share}>
+          {copied ? "Copied" : "Share"}
+        </button>
       </div>
+      {deal.source_post_url ? (
+        <a className="mt-2 inline-block text-[11px] font-semibold text-primary underline" href={deal.source_post_url} target="_blank" rel="noreferrer">
+          View source post
+        </a>
+      ) : null}
     </div>
   );
 }
@@ -130,6 +149,9 @@ export default function MapPage() {
   const { deals, loading } = useDeals();
   const [searchParams, setSearchParams] = useSearchParams();
   const [filter, setFilter] = useState("all"); // all | active | upcoming
+  const [selectedCategories, setSelectedCategories] = useState(() => new Set(DEAL_CATEGORIES.map((c) => c.key)));
+  const [fitToken, setFitToken] = useState(0);
+  const [locating, setLocating] = useState(false);
 
   const visibleDeals = useMemo(
     () =>
@@ -137,22 +159,26 @@ export default function MapPage() {
         if (deal.lat == null || deal.lng == null) return false;
         const status = dealStatus(deal);
         if (status === "expired") return false;
-        if (filter === "all") return true;
-        return status === filter;
+        if (filter !== "all" && status !== filter) return false;
+        if (!selectedCategories.has((deal.category || "others"))) return false;
+        return true;
       }),
-    [deals, filter],
+    [deals, filter, selectedCategories],
   );
 
   const selectedId = searchParams.get("deal");
   const selected = useMemo(
-    () => visibleDeals.find((deal) => String(deal.id) === String(selectedId)) ?? null,
-    [visibleDeals, selectedId],
+    () => visibleDeals.find((deal) => String(deal.id) === String(selectedId))
+      ?? deals.find((deal) => String(deal.id) === String(selectedId) && dealStatus(deal) !== "expired")
+      ?? null,
+    [visibleDeals, deals, selectedId],
   );
 
   const markers = useMemo(
     () => visibleDeals.map((deal) => ({ ...deal, icon: markerIcon(deal, String(deal.id) === String(selectedId)) })),
     [visibleDeals, selectedId],
   );
+  const bounds = useMemo(() => visibleDeals.map((d) => [d.lat, d.lng]), [visibleDeals]);
 
   useEffect(() => {
     document.querySelectorAll(".leaflet-container").forEach((el) => {
@@ -177,81 +203,94 @@ export default function MapPage() {
     });
   }
 
+  function toggleCategory(key) {
+    setSelectedCategories((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key); else next.add(key);
+      if (next.size === 0) return new Set(DEAL_CATEGORIES.map((c) => c.key)); // avoid empty trap
+      return next;
+    });
+  }
+
+  function locateMe() {
+    if (!navigator.geolocation) return;
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLocating(false);
+        // pan via fake selected-like mechanism: set fitToken and use map instance through bounds hack not ideal;
+        // easier: store user location in URL? no. We'll use a small event: dispatch custom.
+        window.dispatchEvent(new CustomEvent("telepromos:locate", { detail: { lat: pos.coords.latitude, lng: pos.coords.longitude } }));
+      },
+      () => setLocating(false),
+      { enableHighAccuracy: true, timeout: 8000 },
+    );
+  }
+
   return (
     <div className="map-page relative w-full">
       {loading ? (
         <CenteredMessage text="Loading map..." />
       ) : (
         <>
-          <MapContainer
-            center={SINGAPORE}
-            zoom={11}
-            scrollWheelZoom={false}
-            className="h-full w-full z-0"
-          >
+          <MapContainer center={SINGAPORE} zoom={11} scrollWheelZoom={false} className="h-full w-full z-0">
             <TileLayer
               attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
               url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
             />
-            <Recenter selected={selected} />
-            {markers.map((deal) => (
-              <Marker
-                key={deal.id}
-                position={[deal.lat, deal.lng]}
-                icon={deal.icon}
-                eventHandlers={{ click: () => selectDeal(deal) }}
-              />
-            ))}
+            <MapController selected={selected} fitToken={fitToken} bounds={bounds} />
+            <LocateListener />
+            <MarkerClusterGroup chunkedLoading maxClusterRadius={48} spiderfyOnMaxZoom showCoverageOnHover={false}>
+              {markers.map((deal) => (
+                <Marker key={deal.id} position={[deal.lat, deal.lng]} icon={deal.icon} eventHandlers={{ click: () => selectDeal(deal) }} />
+              ))}
+            </MarkerClusterGroup>
           </MapContainer>
 
           <div className="map-overlay absolute left-3 right-3 top-3 z-[500]">
             <div className="map-panel rounded-xl border border-border bg-card p-2 shadow-md">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex gap-1">
-                  {[
-                    ["all", "All"],
-                    ["active", "Active"],
-                    ["upcoming", "Upcoming"],
-                  ].map(([key, label]) => (
-                    <button
-                      key={key}
-                      type="button"
-                      className={`sort-button ${filter === key ? "active" : ""}`}
-                      onClick={() => setFilter(key)}
-                    >
+                  {[["all", "All"], ["active", "Active"], ["upcoming", "Upcoming"]].map(([key, label]) => (
+                    <button key={key} type="button" className={`sort-button ${filter === key ? "active" : ""}`} onClick={() => setFilter(key)}>
                       {label}
                     </button>
                   ))}
                 </div>
-                <span className="text-[11px] font-semibold text-content-muted">{visibleDeals.length} shown</span>
+                <div className="flex items-center gap-2">
+                  <button type="button" className="text-[11px] font-semibold text-primary" onClick={() => setFitToken((n) => n + 1)}>Fit</button>
+                  <button type="button" className="text-[11px] font-semibold text-primary" onClick={locateMe}>{locating ? "..." : "Near me"}</button>
+                  <span className="text-[11px] font-semibold text-content-muted">{visibleDeals.length}</span>
+                </div>
               </div>
-              <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-content-muted">
-                {[
-                  ["food", "Food"],
-                  ["skincare", "Skincare"],
-                  ["new_openings", "New"],
-                  ["others", "Others"],
-                ].map(([key, label]) => {
-                  const cat = categoryMeta(key);
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {DEAL_CATEGORIES.map((cat) => {
+                  const active = selectedCategories.has(cat.key);
                   return (
-                    <span key={key} className="inline-flex items-center gap-1">
-                      <span className="inline-block h-2 w-2 rounded-full" style={{ background: `var(${cat.color})` }} />
-                      {label}
-                    </span>
+                    <button
+                      key={cat.key}
+                      type="button"
+                      className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold"
+                      style={{
+                        borderColor: active ? `var(${cat.color})` : "var(--color-border)",
+                        color: active ? `var(${cat.color})` : "var(--color-text-muted)",
+                        background: active ? `color-mix(in srgb, var(${cat.color}) 12%, transparent)` : "transparent",
+                      }}
+                      onClick={() => toggleCategory(cat.key)}
+                    >
+                      <span className="inline-block h-2 w-2 rounded-full" style={{ background: `var(${cat.color})`, opacity: active ? 1 : 0.35 }} />
+                      {cat.label}
+                    </button>
                   );
                 })}
-                <span className="inline-flex items-center gap-1">
-                  <span className="inline-block h-2 w-2 rounded-full border border-dashed border-content-muted" />
-                  Upcoming
-                </span>
               </div>
             </div>
           </div>
 
           {visibleDeals.length === 0 ? (
-            <div className="absolute inset-x-0 top-24 z-[500] px-4">
+            <div className="absolute inset-x-0 top-28 z-[500] px-4">
               <div className="rounded-lg border border-border bg-card px-4 py-3 text-center text-xs text-content-muted shadow-sm">
-                No active/upcoming deals on the map for this filter.
+                No deals match this filter.
               </div>
             </div>
           ) : null}
@@ -261,4 +300,22 @@ export default function MapPage() {
       )}
     </div>
   );
+}
+
+function LocateListener() {
+  const map = useMap();
+  useEffect(() => {
+    function onLocate(e) {
+      const { lat, lng } = e.detail || {};
+      if (lat == null || lng == null) return;
+      map.setView([lat, lng], 14, { animate: true });
+      L.circleMarker([lat, lng], { radius: 7, color: "#2563eb", fillColor: "#60a5fa", fillOpacity: 0.9, weight: 2 })
+        .addTo(map)
+        .bindPopup("You are here")
+        .openPopup();
+    }
+    window.addEventListener("telepromos:locate", onLocate);
+    return () => window.removeEventListener("telepromos:locate", onLocate);
+  }, [map]);
+  return null;
 }
