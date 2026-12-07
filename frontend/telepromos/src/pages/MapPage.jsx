@@ -7,25 +7,46 @@ import "leaflet/dist/leaflet.css";
 import { useDeals } from "../context/DealsContext";
 import CenteredMessage from "../components/CenteredMessage";
 import DealCard from "../components/DealCard";
-import { DEAL_CATEGORIES, categoryMeta, dealStatus, formatDate, timeLabel } from "../utils/deal";
+import {
+  DEAL_CATEGORIES,
+  categoryMeta,
+  dealStatus,
+  formatDate,
+  timeLabel,
+} from "../utils/deal";
 
-const MarkerClusterGroup = MarkerClusterGroupDefault.default || MarkerClusterGroupDefault;
+const MarkerClusterGroup =
+  MarkerClusterGroupDefault.default || MarkerClusterGroupDefault;
 const SINGAPORE = [1.3521, 103.8198];
 
 function statusMeta(deal) {
   const status = dealStatus(deal);
   if (status === "upcoming") {
-    return { key: status, label: "Upcoming", color: "var(--color-category-new-openings)", soft: "color-mix(in srgb, var(--color-category-new-openings) 14%, transparent)" };
+    return {
+      key: status,
+      label: "Upcoming",
+      color: "var(--color-category-new-openings)",
+      soft: "color-mix(in srgb, var(--color-category-new-openings) 14%, transparent)",
+    };
   }
   if (status === "expired") {
-    return { key: status, label: "Expired", color: "var(--color-text-muted)", soft: "color-mix(in srgb, var(--color-text-muted) 14%, transparent)" };
+    return {
+      key: status,
+      label: "Expired",
+      color: "var(--color-text-muted)",
+      soft: "color-mix(in srgb, var(--color-text-muted) 14%, transparent)",
+    };
   }
-  const urgent = !!deal.valid_until && (new Date(deal.valid_until).getTime() - Date.now()) < 3 * 86_400_000;
+  const urgent =
+    !!deal.valid_until &&
+    new Date(deal.valid_until).getTime() - Date.now() < 3 * 86_400_000;
   return {
     key: status,
     label: "Active",
     color: urgent ? "var(--color-negative)" : "var(--color-success)",
-    soft: urgent ? "color-mix(in srgb, var(--color-negative) 14%, transparent)" : "color-mix(in srgb, var(--color-success) 14%, transparent)",
+    soft: urgent
+      ? "color-mix(in srgb, var(--color-negative) 14%, transparent)"
+      : "color-mix(in srgb, var(--color-success) 14%, transparent)",
   };
 }
 
@@ -73,7 +94,9 @@ class MapErrorBoundary extends Component {
     if (this.state.hasError) {
       return (
         <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-6 text-center">
-          <p className="text-sm font-semibold text-content">Map couldn't load</p>
+          <p className="text-sm font-semibold text-content">
+            Map couldn't load
+          </p>
           <p className="max-w-xs text-xs text-content-muted">
             Please try again. Your deals are still available in the list.
           </p>
@@ -143,27 +166,66 @@ function PreviewSheet({ deal, onClose }) {
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="category-chip" style={{ color: accent, background: `color-mix(in srgb, ${accent} 16%, transparent)` }}>
+            <span
+              className="category-chip"
+              style={{
+                color: accent,
+                background: `color-mix(in srgb, ${accent} 16%, transparent)`,
+              }}
+            >
               {category.icon} {category.label}
             </span>
-            <span className="status-pill" style={{ color: status.color, background: status.soft }}>
+            <span
+              className="status-pill"
+              style={{ color: status.color, background: status.soft }}
+            >
               {status.label}
             </span>
           </div>
-          <h3 className="mt-2 text-sm font-extrabold leading-tight text-content">{deal.title}</h3>
-          <p className="mt-0.5 text-xs font-semibold text-content-secondary">{deal.venue_name}</p>
-          {deal.address ? <p className="mt-1 text-[11px] text-content-muted">{deal.address}</p> : null}
+          <h3 className="mt-2 text-sm font-extrabold leading-tight text-content">
+            {deal.title}
+          </h3>
+          <p className="mt-0.5 text-xs font-semibold text-content-secondary">
+            {deal.venue_name}
+          </p>
+          {deal.address ? (
+            <p className="mt-1 text-[11px] text-content-muted">
+              {deal.address}
+            </p>
+          ) : null}
         </div>
         <div className="flex shrink-0 flex-col items-end gap-2">
-          <span className="status-pill" style={{ color: status.color, background: status.soft }}>{timing}</span>
-          <button type="button" className="text-xs text-content-muted" onClick={onClose} aria-label="Close preview">✕</button>
+          <span
+            className="status-pill"
+            style={{ color: status.color, background: status.soft }}
+          >
+            {timing}
+          </span>
+          <button
+            type="button"
+            className="text-xs text-content-muted"
+            onClick={onClose}
+            aria-label="Close preview"
+          >
+            ✕
+          </button>
         </div>
       </div>
 
       <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-content-secondary">
-        {deal.discount_text ? <span className="font-semibold" style={{ color: accent }}>{deal.discount_text}</span> : null}
-        {deal.valid_from ? <span>From {formatDate(deal.valid_from)}</span> : null}
-        {deal.valid_until ? <span>Until {formatDate(deal.valid_until)}</span> : <span>Ongoing</span>}
+        {deal.discount_text ? (
+          <span className="font-semibold" style={{ color: accent }}>
+            {deal.discount_text}
+          </span>
+        ) : null}
+        {deal.valid_from ? (
+          <span>From {formatDate(deal.valid_from)}</span>
+        ) : null}
+        {deal.valid_until ? (
+          <span>Until {formatDate(deal.valid_until)}</span>
+        ) : (
+          <span>Ongoing</span>
+        )}
       </div>
 
       <div className="mt-4 flex gap-2">
@@ -174,15 +236,29 @@ function PreviewSheet({ deal, onClose }) {
         >
           View details
         </button>
-        <a className="rounded-md border border-border px-3 py-2 text-xs font-semibold text-content-secondary" href={mapsUrl} target="_blank" rel="noreferrer">
+        <a
+          className="rounded-md border border-border px-3 py-2 text-xs font-semibold text-content-secondary"
+          href={mapsUrl}
+          target="_blank"
+          rel="noreferrer"
+        >
           Directions
         </a>
-        <button type="button" className="rounded-md border border-border px-3 py-2 text-xs font-semibold text-content-secondary" onClick={share}>
+        <button
+          type="button"
+          className="rounded-md border border-border px-3 py-2 text-xs font-semibold text-content-secondary"
+          onClick={share}
+        >
           {copied ? "Copied" : "Share"}
         </button>
       </div>
       {deal.source_post_url ? (
-        <a className="mt-2 inline-block text-[11px] font-semibold text-primary underline" href={deal.source_post_url} target="_blank" rel="noreferrer">
+        <a
+          className="mt-2 inline-block text-[11px] font-semibold text-primary underline"
+          href={deal.source_post_url}
+          target="_blank"
+          rel="noreferrer"
+        >
           View source post
         </a>
       ) : null}
@@ -192,22 +268,38 @@ function PreviewSheet({ deal, onClose }) {
 
 function NoLocationSheet({ deals, onClose }) {
   return (
-    <div className="map-preview" role="dialog" aria-label="Deals without a location">
+    <div
+      className="map-preview"
+      role="dialog"
+      aria-label="Deals without a location"
+    >
       <div className="map-preview-handle" />
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h3 className="text-sm font-extrabold text-content">Deals without a location</h3>
+          <h3 className="text-sm font-extrabold text-content">
+            Deals without a location
+          </h3>
           <p className="mt-0.5 text-[11px] text-content-muted">
-            {deals.length} deal{deals.length === 1 ? "" : "s"} not shown on the map.
+            {deals.length} deal{deals.length === 1 ? "" : "s"} not shown on the
+            map.
           </p>
         </div>
-        <button type="button" className="text-xs text-content-muted" onClick={onClose} aria-label="Close list">✕</button>
+        <button
+          type="button"
+          className="text-xs text-content-muted"
+          onClick={onClose}
+          aria-label="Close list"
+        >
+          ✕
+        </button>
       </div>
       <div className="mt-3 flex max-h-[45vh] flex-col gap-2 overflow-y-auto overscroll-contain pr-0.5">
         {deals.length > 0 ? (
           deals.map((deal) => <DealCard key={deal.id} deal={deal} />)
         ) : (
-          <p className="py-4 text-center text-xs text-content-muted">No deals without a location match this filter.</p>
+          <p className="py-4 text-center text-xs text-content-muted">
+            No deals without a location match this filter.
+          </p>
         )}
       </div>
     </div>
@@ -218,7 +310,9 @@ export default function MapPage() {
   const { deals, loading } = useDeals();
   const [searchParams, setSearchParams] = useSearchParams();
   const [filter, setFilter] = useState("all"); // all | active | upcoming
-  const [selectedCategories, setSelectedCategories] = useState(() => new Set(DEAL_CATEGORIES.map((c) => c.key)));
+  const [selectedCategories, setSelectedCategories] = useState(
+    () => new Set(DEAL_CATEGORIES.map((c) => c.key)),
+  );
   const [fitToken, setFitToken] = useState(0);
   const [locating, setLocating] = useState(false);
   const [showNoLocation, setShowNoLocation] = useState(false);
@@ -226,11 +320,12 @@ export default function MapPage() {
   const visibleDeals = useMemo(
     () =>
       deals.filter((deal) => {
-        if (deal.lat == null || deal.lng == null) return false;
+        if (deal.lat == null || deal.lng == null || deal.address == null)
+          return false;
         const status = dealStatus(deal);
         if (status === "expired") return false;
         if (filter !== "all" && status !== filter) return false;
-        if (!selectedCategories.has((deal.category || "others"))) return false;
+        if (!selectedCategories.has(deal.category || "others")) return false;
         return true;
       }),
     [deals, filter, selectedCategories],
@@ -239,11 +334,12 @@ export default function MapPage() {
   const noLocationDeals = useMemo(
     () =>
       deals.filter((deal) => {
-        if (deal.lat != null && deal.lng != null) return false;
+        if (deal.lat != null && deal.lng != null && deal.address != null)
+          return false;
         const status = dealStatus(deal);
         if (status === "expired") return false;
         if (filter !== "all" && status !== filter) return false;
-        if (!selectedCategories.has((deal.category || "others"))) return false;
+        if (!selectedCategories.has(deal.category || "others")) return false;
         return true;
       }),
     [deals, filter, selectedCategories],
@@ -251,17 +347,29 @@ export default function MapPage() {
 
   const selectedId = searchParams.get("deal");
   const selected = useMemo(
-    () => visibleDeals.find((deal) => String(deal.id) === String(selectedId))
-      ?? deals.find((deal) => String(deal.id) === String(selectedId) && dealStatus(deal) !== "expired")
-      ?? null,
+    () =>
+      visibleDeals.find((deal) => String(deal.id) === String(selectedId)) ??
+      deals.find(
+        (deal) =>
+          String(deal.id) === String(selectedId) &&
+          dealStatus(deal) !== "expired",
+      ) ??
+      null,
     [visibleDeals, deals, selectedId],
   );
 
   const markers = useMemo(
-    () => visibleDeals.map((deal) => ({ ...deal, icon: markerIcon(deal, String(deal.id) === String(selectedId)) })),
+    () =>
+      visibleDeals.map((deal) => ({
+        ...deal,
+        icon: markerIcon(deal, String(deal.id) === String(selectedId)),
+      })),
     [visibleDeals, selectedId],
   );
-  const bounds = useMemo(() => visibleDeals.map((d) => [d.lat, d.lng]), [visibleDeals]);
+  const bounds = useMemo(
+    () => visibleDeals.map((d) => [d.lat, d.lng]),
+    [visibleDeals],
+  );
 
   useEffect(() => {
     document.querySelectorAll(".leaflet-container").forEach((el) => {
@@ -295,7 +403,8 @@ export default function MapPage() {
   function toggleCategory(key) {
     setSelectedCategories((prev) => {
       const next = new Set(prev);
-      if (next.has(key)) next.delete(key); else next.add(key);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
       if (next.size === 0) return new Set(DEAL_CATEGORIES.map((c) => c.key)); // avoid empty trap
       return next;
     });
@@ -309,7 +418,11 @@ export default function MapPage() {
         setLocating(false);
         // pan via fake selected-like mechanism: set fitToken and use map instance through bounds hack not ideal;
         // easier: store user location in URL? no. We'll use a small event: dispatch custom.
-        window.dispatchEvent(new CustomEvent("telepromos:locate", { detail: { lat: pos.coords.latitude, lng: pos.coords.longitude } }));
+        window.dispatchEvent(
+          new CustomEvent("telepromos:locate", {
+            detail: { lat: pos.coords.latitude, lng: pos.coords.longitude },
+          }),
+        );
       },
       () => setLocating(false),
       { enableHighAccuracy: true, timeout: 8000 },
@@ -323,12 +436,21 @@ export default function MapPage() {
       ) : (
         <>
           <MapErrorBoundary>
-            <MapContainer center={SINGAPORE} zoom={11} scrollWheelZoom={false} className="h-full w-full z-0">
+            <MapContainer
+              center={SINGAPORE}
+              zoom={11}
+              scrollWheelZoom={false}
+              className="h-full w-full z-0"
+            >
               <TileLayer
                 attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
                 url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
               />
-              <MapController selected={selected} fitToken={fitToken} bounds={bounds} />
+              <MapController
+                selected={selected}
+                fitToken={fitToken}
+                bounds={bounds}
+              />
               <LocateListener />
               <MarkerClusterGroup
                 chunkedLoading
@@ -338,7 +460,12 @@ export default function MapPage() {
                 iconCreateFunction={clusterIcon}
               >
                 {markers.map((deal) => (
-                  <Marker key={deal.id} position={[deal.lat, deal.lng]} icon={deal.icon} eventHandlers={{ click: () => selectDeal(deal) }} />
+                  <Marker
+                    key={deal.id}
+                    position={[deal.lat, deal.lng]}
+                    icon={deal.icon}
+                    eventHandlers={{ click: () => selectDeal(deal) }}
+                  />
                 ))}
               </MarkerClusterGroup>
             </MapContainer>
@@ -347,16 +474,39 @@ export default function MapPage() {
               <div className="map-panel rounded-xl border border-border bg-card p-2 shadow-md">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex gap-1">
-                    {[["all", "All"], ["active", "Active"], ["upcoming", "Upcoming"]].map(([key, label]) => (
-                      <button key={key} type="button" className={`sort-button ${filter === key ? "active" : ""}`} onClick={() => setFilter(key)}>
+                    {[
+                      ["all", "All"],
+                      ["active", "Active"],
+                      ["upcoming", "Upcoming"],
+                    ].map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        className={`sort-button ${filter === key ? "active" : ""}`}
+                        onClick={() => setFilter(key)}
+                      >
                         {label}
                       </button>
                     ))}
                   </div>
                   <div className="flex items-center gap-2">
-                    <button type="button" className="text-[11px] font-semibold text-primary" onClick={() => setFitToken((n) => n + 1)}>Fit</button>
-                    <button type="button" className="text-[11px] font-semibold text-primary" onClick={locateMe}>{locating ? "..." : "Near me"}</button>
-                    <span className="text-[11px] font-semibold text-content-muted">{visibleDeals.length}</span>
+                    <button
+                      type="button"
+                      className="text-[11px] font-semibold text-primary"
+                      onClick={() => setFitToken((n) => n + 1)}
+                    >
+                      Fit
+                    </button>
+                    <button
+                      type="button"
+                      className="text-[11px] font-semibold text-primary"
+                      onClick={locateMe}
+                    >
+                      {locating ? "..." : "Near me"}
+                    </button>
+                    <span className="text-[11px] font-semibold text-content-muted">
+                      {visibleDeals.length}
+                    </span>
                   </div>
                 </div>
                 <div className="mt-2 flex flex-wrap gap-1.5">
@@ -368,13 +518,25 @@ export default function MapPage() {
                         type="button"
                         className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold"
                         style={{
-                          borderColor: active ? `var(${cat.color})` : "var(--color-border)",
-                          color: active ? `var(${cat.color})` : "var(--color-text-muted)",
-                          background: active ? `color-mix(in srgb, var(${cat.color}) 12%, transparent)` : "transparent",
+                          borderColor: active
+                            ? `var(${cat.color})`
+                            : "var(--color-border)",
+                          color: active
+                            ? `var(${cat.color})`
+                            : "var(--color-text-muted)",
+                          background: active
+                            ? `color-mix(in srgb, var(${cat.color}) 12%, transparent)`
+                            : "transparent",
                         }}
                         onClick={() => toggleCategory(cat.key)}
                       >
-                        <span className="inline-block h-2 w-2 rounded-full" style={{ background: `var(${cat.color})`, opacity: active ? 1 : 0.35 }} />
+                        <span
+                          className="inline-block h-2 w-2 rounded-full"
+                          style={{
+                            background: `var(${cat.color})`,
+                            opacity: active ? 1 : 0.35,
+                          }}
+                        />
                         {cat.label}
                       </button>
                     );
@@ -387,7 +549,9 @@ export default function MapPage() {
                     onClick={openNoLocation}
                   >
                     <span>Deals without location</span>
-                    <span className="text-primary">{noLocationDeals.length} · View list</span>
+                    <span className="text-primary">
+                      {noLocationDeals.length} · View list
+                    </span>
                   </button>
                 ) : null}
               </div>
@@ -404,7 +568,10 @@ export default function MapPage() {
             ) : null}
 
             {showNoLocation ? (
-              <NoLocationSheet deals={noLocationDeals} onClose={() => setShowNoLocation(false)} />
+              <NoLocationSheet
+                deals={noLocationDeals}
+                onClose={() => setShowNoLocation(false)}
+              />
             ) : (
               <PreviewSheet deal={selected} onClose={clearSelection} />
             )}
@@ -422,7 +589,13 @@ function LocateListener() {
       const { lat, lng } = e.detail || {};
       if (lat == null || lng == null) return;
       map.setView([lat, lng], 14, { animate: true });
-      L.circleMarker([lat, lng], { radius: 7, color: "#2563eb", fillColor: "#60a5fa", fillOpacity: 0.9, weight: 2 })
+      L.circleMarker([lat, lng], {
+        radius: 7,
+        color: "#2563eb",
+        fillColor: "#60a5fa",
+        fillOpacity: 0.9,
+        weight: 2,
+      })
         .addTo(map)
         .bindPopup("You are here")
         .openPopup();
