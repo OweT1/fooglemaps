@@ -160,6 +160,8 @@
   }
 
   .deal-cluster {
+    width: 100%;
+    height: 100%;
     background: color-mix(in srgb, var(--color-primary) 22%, var(--color-card-bg));
     border: 2px solid var(--color-primary);
     color: var(--color-primary);
