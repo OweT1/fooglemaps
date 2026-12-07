@@ -32,15 +32,23 @@ async def notify_new_deals(
         logger.debug("No telegram recipients, skipping deal notifications")
         return 0
 
+    chunks = [
+        new_deals[i:i + _PER_MESSAGE]
+        for i in range(0, len(new_deals), _PER_MESSAGE)
+    ]
+    total_messages = len(chunks)
+
     sent = 0
-    for chunk in (new_deals[i:i + _PER_MESSAGE] for i in range(0, len(new_deals), _PER_MESSAGE)):
+    notified_chat_ids = set()
+    for index, chunk in enumerate(chunks, start=1):
         lines = []
         for deal in chunk:
             line = f"- {deal.title} — {deal.venue_name}"
             if deal.valid_until:
                 line += f" (until {deal.valid_until.date().isoformat()})"
             lines.append(line)
-        text = f"{len(new_deals)} new deal(s) found:\n" + "\n".join(lines)
+        suffix = f" ({index}/{total_messages})" if total_messages > 1 else ""
+        text = f"{len(new_deals)} new deal(s) found{suffix}:\n" + "\n".join(lines)
 
         for user in recipients:
             chat_id = user.chat_id
@@ -48,7 +56,12 @@ async def notify_new_deals(
                 chat_id, text, reply_markup=bot.app_reply_markup()
             ):
                 sent += 1
+                notified_chat_ids.add(chat_id)
             await asyncio.sleep(_SEND_DELAY_SECONDS)
 
-    logger.info("Sent deal notifications: {}/{} recipients", sent, len(recipients))
+    logger.info(
+        "Sent {} deal notification message(s) to {} recipient(s)",
+        sent,
+        len(notified_chat_ids),
+    )
     return sent
