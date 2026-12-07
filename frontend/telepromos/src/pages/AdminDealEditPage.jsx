@@ -205,6 +205,7 @@ export default function AdminDealEditPage() {
         setForm(toForm(data));
         setMessage("Deal saved");
       }
+      navigate("/admin/deals", { replace: true });
     } catch (e) {
       setError(e.message);
     } finally {
