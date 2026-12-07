@@ -1,6 +1,8 @@
 import asyncio
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import commons.logger  # noqa: F401  (configures loguru)
 from fastapi import FastAPI, HTTPException
@@ -27,9 +29,54 @@ from telepromos.routers import (
 )
 from telepromos.services import ingest_source_posts, sync_deal_sources_from_config
 
-poll_interval_minutes = settings.poll_interval_minutes
 posts_per_creator = settings.posts_per_creator
 _scheduler_task = None
+
+
+def _cron_matches(expr: str, dt: datetime) -> bool:
+    parts = expr.split()
+    if len(parts) != 5:
+        raise ValueError("INGEST_CRON must have 5 fields: 'min hour day month dow'")
+    minute, hour, dom, month, dow = parts
+
+    def match(field: str, value: int) -> bool:
+        for part in field.split(","):
+            part = part.strip()
+            if part == "*":
+                return True
+            if part.startswith("*/"):
+                step = int(part[2:])
+                if step > 0 and value % step == 0:
+                    return True
+                continue
+            if "-" in part:
+                start, end = part.split("-", 1)
+                if int(start) <= value <= int(end):
+                    return True
+                continue
+            if int(part) == value:
+                return True
+        return False
+
+    cron_dow = (dt.weekday() + 1) % 7  # 0=Sun ... 6=Sat
+    return (
+        match(minute, dt.minute)
+        and match(hour, dt.hour)
+        and match(dom, dt.day)
+        and match(month, dt.month)
+        and match(dow, cron_dow)
+    )
+
+
+def _seconds_until_next_cron(expr: str, tz_name: str) -> float:
+    tz = ZoneInfo(tz_name)
+    now = datetime.now(tz).replace(second=0, microsecond=0)
+    cursor = now + timedelta(minutes=1)
+    for _ in range(366 * 24 * 60):
+        if _cron_matches(expr, cursor):
+            return max((cursor - datetime.now(tz)).total_seconds(), 0.0)
+        cursor += timedelta(minutes=1)
+    raise ValueError(f"No next run found for cron: {expr}")
 
 
 async def sync_telegram_bot() -> None:
@@ -52,9 +99,16 @@ async def sync_telegram_bot() -> None:
 
 
 async def deals_ingestion_loop() -> None:
-    logger.info("TelePromos deals ingestion scheduler started (interval={}min)", poll_interval_minutes)
+    cron = settings.ingest_cron
+    tz_name = settings.ingest_timezone
+    logger.info("TelePromos deals ingestion scheduler started (cron='{}' tz={})", cron, tz_name)
     while True:
         try:
+            wait_seconds = _seconds_until_next_cron(cron, tz_name)
+            next_run = datetime.now(ZoneInfo(tz_name)) + timedelta(seconds=wait_seconds)
+            logger.info("Next deal ingestion at {} ({})", next_run.isoformat(timespec='seconds'), tz_name)
+            await asyncio.sleep(wait_seconds)
+
             factory = await get_session_factory()
             async with factory() as session:
                 await sync_deal_sources_from_config(session)
@@ -72,9 +126,11 @@ async def deals_ingestion_loop() -> None:
                 await session.commit()
                 if new_deals:
                     await notify_new_deals(session, new_deals)
+        except asyncio.CancelledError:
+            raise
         except Exception as e:
             logger.error("TelePromos deals ingestion loop error: {}", e)
-        await asyncio.sleep(poll_interval_minutes * 60)
+            await asyncio.sleep(60)
 
 
 @asynccontextmanager

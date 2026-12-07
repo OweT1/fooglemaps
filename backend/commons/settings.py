@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     environment: str = "local"
 
     poll_interval_minutes: int = 30
+    ingest_cron: str = "30 8,13,18 * * *"
+    ingest_timezone: str = "Asia/Singapore"
     posts_per_creator: int = 10
     instagram_creators: str = ""
     cors_origin: str = "http://localhost:5173"
