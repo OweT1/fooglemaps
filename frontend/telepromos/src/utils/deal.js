@@ -1,12 +1,13 @@
 export const DEAL_CATEGORIES = [
-  { key: "food", label: "Food", color: "--color-category-food" },
-  { key: "skincare", label: "Skincare", color: "--color-category-skincare" },
+  { key: "food", label: "Food", color: "--color-category-food", icon: "🍜" },
+  { key: "skincare", label: "Skincare", color: "--color-category-skincare", icon: "✨" },
   {
     key: "new_openings",
     label: "New Openings",
     color: "--color-category-new-openings",
+    icon: "🆕",
   },
-  { key: "others", label: "Others", color: "--color-category-others" },
+  { key: "others", label: "Others", color: "--color-category-others", icon: "🏷️" },
 ];
 
 export function categoryMeta(dealOrKey) {
@@ -48,6 +49,13 @@ export function endsIn(deal) {
   if (days >= 1) return days < 2 ? "ends tomorrow" : `ends in ${Math.ceil(days)}d`;
   if (hours >= 1) return `ends in ${Math.ceil(hours)}h`;
   return "ends soon";
+}
+
+export function timeLabel(deal) {
+  const status = dealStatus(deal);
+  if (status === "active") return endsIn(deal) ?? "Ongoing";
+  if (status === "upcoming") return startsIn(deal) ?? "Upcoming";
+  return "Expired";
 }
 
 export function dealDuration(deal) {

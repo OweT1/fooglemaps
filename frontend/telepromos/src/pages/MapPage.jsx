@@ -1,35 +1,157 @@
-import { useEffect, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
-import { MapContainer, TileLayer, Marker, Popup } from "react-leaflet";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { MapContainer, TileLayer, Marker, useMap } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { useDeals } from "../context/DealsContext";
 import CenteredMessage from "../components/CenteredMessage";
-import { dealStatus, endsIn, startsIn } from "../utils/deal";
+import { categoryMeta, dealStatus, endsIn, formatDate, startsIn, timeLabel } from "../utils/deal";
 
 const SINGAPORE = [1.3521, 103.8198];
 
-function markerIcon(status) {
+function statusMeta(deal) {
+  const status = dealStatus(deal);
+  if (status === "upcoming") {
+    return { key: status, label: "Upcoming", color: "var(--color-category-new-openings)", soft: "color-mix(in srgb, var(--color-category-new-openings) 14%, transparent)" };
+  }
+  if (status === "expired") {
+    return { key: status, label: "Expired", color: "var(--color-text-muted)", soft: "color-mix(in srgb, var(--color-text-muted) 14%, transparent)" };
+  }
+  const urgent = !!deal.valid_until && (new Date(deal.valid_until).getTime() - Date.now()) < 3 * 86_400_000;
+  return {
+    key: status,
+    label: "Active",
+    color: urgent ? "var(--color-negative)" : "var(--color-success)",
+    soft: urgent ? "color-mix(in srgb, var(--color-negative) 14%, transparent)" : "color-mix(in srgb, var(--color-success) 14%, transparent)",
+  };
+}
+
+function markerIcon(deal, selected) {
+  const category = categoryMeta(deal);
+  const status = dealStatus(deal);
+  const color = `var(${category.color})`;
+  const upcoming = status === "upcoming";
+  const size = selected ? 40 : 34;
+  const iconSize = selected ? 18 : 15;
   return L.divIcon({
     className: "deal-marker",
-    html: `<div style="width:14px;height:14px;border-radius:50%;border:2px solid #fff;background:${
-      status === "expired" ? "var(--color-text-muted)" : "var(--color-primary)"
-    };box-shadow:0 1px 3px rgba(0,0,0,.4);"></div>`,
-    iconSize: [14, 14],
-    iconAnchor: [7, 7],
+    html: `<div class="deal-pin${upcoming ? " is-upcoming" : ""}${selected ? " is-selected" : ""}" style="--pin-color:${color};--pin-size:${size}px;--pin-icon:${iconSize}px">
+      <span class="deal-pin-icon">${category.icon}</span>
+      ${upcoming ? '<span class="deal-pin-dot"></span>' : ""}
+    </div>`,
+    iconSize: [size, size + 10],
+    iconAnchor: [size / 2, size + 8],
+    popupAnchor: [0, -size],
   });
+}
+
+function Recenter({ selected }) {
+  const map = useMap();
+  useEffect(() => {
+    if (selected?.lat != null && selected?.lng != null) {
+      map.panTo([selected.lat, selected.lng], { animate: true });
+    }
+  }, [map, selected?.id]);
+  return null;
+}
+
+function PreviewSheet({ deal, onClose }) {
+  const navigate = useNavigate();
+  if (!deal) return null;
+  const category = categoryMeta(deal);
+  const status = statusMeta(deal);
+  const accent = `var(${category.color})`;
+  const timing = timeLabel(deal);
+  const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+    [deal.venue_name, deal.address].filter(Boolean).join(" "),
+  )}`;
+
+  return (
+    <div className="map-preview" role="dialog" aria-label="Deal preview">
+      <div className="map-preview-handle" />
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="category-chip" style={{ color: accent, background: `color-mix(in srgb, ${accent} 16%, transparent)` }}>
+              {category.icon} {category.label}
+            </span>
+            <span className="status-pill" style={{ color: status.color, background: status.soft }}>
+              {status.label}
+            </span>
+          </div>
+          <h3 className="mt-2 text-sm font-extrabold leading-tight text-content">{deal.title}</h3>
+          <p className="mt-0.5 text-xs font-semibold text-content-secondary">{deal.venue_name}</p>
+          {deal.address ? <p className="mt-1 text-[11px] text-content-muted">{deal.address}</p> : null}
+        </div>
+        <div className="flex shrink-0 flex-col items-end gap-2">
+          <span className="status-pill" style={{ color: status.color, background: status.soft }}>{timing}</span>
+          <button type="button" className="text-xs text-content-muted" onClick={onClose} aria-label="Close preview">✕</button>
+        </div>
+      </div>
+
+      <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-content-secondary">
+        {deal.discount_text ? <span className="font-semibold" style={{ color: accent }}>{deal.discount_text}</span> : null}
+        {deal.valid_from ? <span>From {formatDate(deal.valid_from)}</span> : null}
+        {deal.valid_until ? <span>Until {formatDate(deal.valid_until)}</span> : <span>Ongoing</span>}
+      </div>
+
+      <div className="mt-4 flex gap-2">
+        <button
+          type="button"
+          className="flex-1 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-primary-on"
+          onClick={() => navigate(`/deal/${deal.id}`)}
+        >
+          View details
+        </button>
+        <a
+          className="rounded-md border border-border px-3 py-2 text-xs font-semibold text-content-secondary"
+          href={mapsUrl}
+          target="_blank"
+          rel="noreferrer"
+        >
+          Directions
+        </a>
+        {deal.source_post_url ? (
+          <a
+            className="rounded-md border border-border px-3 py-2 text-xs font-semibold text-content-secondary"
+            href={deal.source_post_url}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Source
+          </a>
+        ) : null}
+      </div>
+    </div>
+  );
 }
 
 export default function MapPage() {
   const { deals, loading } = useDeals();
-  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [filter, setFilter] = useState("all"); // all | active | upcoming
+
+  const visibleDeals = useMemo(
+    () =>
+      deals.filter((deal) => {
+        if (deal.lat == null || deal.lng == null) return false;
+        const status = dealStatus(deal);
+        if (status === "expired") return false;
+        if (filter === "all") return true;
+        return status === filter;
+      }),
+    [deals, filter],
+  );
+
+  const selectedId = searchParams.get("deal");
+  const selected = useMemo(
+    () => visibleDeals.find((deal) => String(deal.id) === String(selectedId)) ?? null,
+    [visibleDeals, selectedId],
+  );
 
   const markers = useMemo(
-    () =>
-      deals
-        .filter((deal) => deal.lat != null && deal.lng != null)
-        .map((deal) => ({ ...deal, status: dealStatus(deal), icon: markerIcon(dealStatus(deal)) })),
-    [deals],
+    () => visibleDeals.map((deal) => ({ ...deal, icon: markerIcon(deal, String(deal.id) === String(selectedId)) })),
+    [visibleDeals, selectedId],
   );
 
   useEffect(() => {
@@ -37,46 +159,105 @@ export default function MapPage() {
       el.style.height = "100%";
       el.style.width = "100%";
     });
-  }, [markers]);
+  }, [markers.length, selected?.id]);
+
+  function selectDeal(deal) {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set("deal", String(deal.id));
+      return next;
+    });
+  }
+
+  function clearSelection() {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.delete("deal");
+      return next;
+    });
+  }
 
   return (
-    <div className="map-page w-full">
+    <div className="map-page relative w-full">
       {loading ? (
         <CenteredMessage text="Loading map..." />
       ) : (
-        <MapContainer
-          center={SINGAPORE}
-          zoom={11}
-          scrollWheelZoom={false}
-          className="h-full w-full z-0"
-        >
-          <TileLayer
-            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-          />
-          {markers.map((deal) => (
-            <Marker
-              key={deal.id}
-              position={[deal.lat, deal.lng]}
-              icon={deal.icon}
-              eventHandlers={{ click: () => navigate(`/deal/${deal.id}`) }}
-            >
-              <Popup>
-                <div className="min-w-[180px]">
-                  <div className="text-sm font-semibold">{deal.title}</div>
-                  <div className="text-xs text-content-secondary">{deal.venue_name}</div>
-                  <div className="text-[11px] mt-1" style={{ color: "var(--color-text-muted)" }}>
-                    {deal.status === "active"
-                      ? endsIn(deal) ?? "ongoing"
-                      : deal.status === "upcoming"
-                        ? startsIn(deal)
-                        : "expired"}
-                  </div>
+        <>
+          <MapContainer
+            center={SINGAPORE}
+            zoom={11}
+            scrollWheelZoom={false}
+            className="h-full w-full z-0"
+          >
+            <TileLayer
+              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+            />
+            <Recenter selected={selected} />
+            {markers.map((deal) => (
+              <Marker
+                key={deal.id}
+                position={[deal.lat, deal.lng]}
+                icon={deal.icon}
+                eventHandlers={{ click: () => selectDeal(deal) }}
+              />
+            ))}
+          </MapContainer>
+
+          <div className="map-overlay absolute left-3 right-3 top-3 z-[500]">
+            <div className="map-panel rounded-xl border border-border bg-card p-2 shadow-md">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex gap-1">
+                  {[
+                    ["all", "All"],
+                    ["active", "Active"],
+                    ["upcoming", "Upcoming"],
+                  ].map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      className={`sort-button ${filter === key ? "active" : ""}`}
+                      onClick={() => setFilter(key)}
+                    >
+                      {label}
+                    </button>
+                  ))}
                 </div>
-              </Popup>
-            </Marker>
-          ))}
-        </MapContainer>
+                <span className="text-[11px] font-semibold text-content-muted">{visibleDeals.length} shown</span>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-content-muted">
+                {[
+                  ["food", "Food"],
+                  ["skincare", "Skincare"],
+                  ["new_openings", "New"],
+                  ["others", "Others"],
+                ].map(([key, label]) => {
+                  const cat = categoryMeta(key);
+                  return (
+                    <span key={key} className="inline-flex items-center gap-1">
+                      <span className="inline-block h-2 w-2 rounded-full" style={{ background: `var(${cat.color})` }} />
+                      {label}
+                    </span>
+                  );
+                })}
+                <span className="inline-flex items-center gap-1">
+                  <span className="inline-block h-2 w-2 rounded-full border border-dashed border-content-muted" />
+                  Upcoming
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {visibleDeals.length === 0 ? (
+            <div className="absolute inset-x-0 top-24 z-[500] px-4">
+              <div className="rounded-lg border border-border bg-card px-4 py-3 text-center text-xs text-content-muted shadow-sm">
+                No active/upcoming deals on the map for this filter.
+              </div>
+            </div>
+          ) : null}
+
+          <PreviewSheet deal={selected} onClose={clearSelection} />
+        </>
       )}
     </div>
   );
