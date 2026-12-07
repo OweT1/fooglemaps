@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { MapContainer, TileLayer, Marker, useMap } from "react-leaflet";
-import MarkerClusterGroup from "react-leaflet-cluster";
+import MarkerClusterGroupDefault from "react-leaflet-cluster";
+
+const MarkerClusterGroup = MarkerClusterGroupDefault.default || MarkerClusterGroupDefault;
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { useDeals } from "../context/DealsContext";
