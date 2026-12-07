@@ -11,7 +11,7 @@ function parseDeals(collection) {
       lat: feature.geometry?.coordinates?.[1] ?? null,
       lng: feature.geometry?.coordinates?.[0] ?? null,
     }))
-    .filter((deal) => deal.id && deal.lat != null && deal.lng != null);
+    .filter((deal) => deal.id);
 }
 
 export function DealsProvider({ children }) {

@@ -6,6 +6,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { useDeals } from "../context/DealsContext";
 import CenteredMessage from "../components/CenteredMessage";
+import DealCard from "../components/DealCard";
 import { DEAL_CATEGORIES, categoryMeta, dealStatus, formatDate, timeLabel } from "../utils/deal";
 
 const MarkerClusterGroup = MarkerClusterGroupDefault.default || MarkerClusterGroupDefault;
@@ -189,6 +190,30 @@ function PreviewSheet({ deal, onClose }) {
   );
 }
 
+function NoLocationSheet({ deals, onClose }) {
+  return (
+    <div className="map-preview" role="dialog" aria-label="Deals without a location">
+      <div className="map-preview-handle" />
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h3 className="text-sm font-extrabold text-content">Deals without a location</h3>
+          <p className="mt-0.5 text-[11px] text-content-muted">
+            {deals.length} deal{deals.length === 1 ? "" : "s"} not shown on the map.
+          </p>
+        </div>
+        <button type="button" className="text-xs text-content-muted" onClick={onClose} aria-label="Close list">✕</button>
+      </div>
+      <div className="mt-3 flex max-h-[45vh] flex-col gap-2 overflow-y-auto overscroll-contain pr-0.5">
+        {deals.length > 0 ? (
+          deals.map((deal) => <DealCard key={deal.id} deal={deal} />)
+        ) : (
+          <p className="py-4 text-center text-xs text-content-muted">No deals without a location match this filter.</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function MapPage() {
   const { deals, loading } = useDeals();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -196,11 +221,25 @@ export default function MapPage() {
   const [selectedCategories, setSelectedCategories] = useState(() => new Set(DEAL_CATEGORIES.map((c) => c.key)));
   const [fitToken, setFitToken] = useState(0);
   const [locating, setLocating] = useState(false);
+  const [showNoLocation, setShowNoLocation] = useState(false);
 
   const visibleDeals = useMemo(
     () =>
       deals.filter((deal) => {
         if (deal.lat == null || deal.lng == null) return false;
+        const status = dealStatus(deal);
+        if (status === "expired") return false;
+        if (filter !== "all" && status !== filter) return false;
+        if (!selectedCategories.has((deal.category || "others"))) return false;
+        return true;
+      }),
+    [deals, filter, selectedCategories],
+  );
+
+  const noLocationDeals = useMemo(
+    () =>
+      deals.filter((deal) => {
+        if (deal.lat != null && deal.lng != null) return false;
         const status = dealStatus(deal);
         if (status === "expired") return false;
         if (filter !== "all" && status !== filter) return false;
@@ -232,6 +271,7 @@ export default function MapPage() {
   }, [markers.length, selected?.id]);
 
   function selectDeal(deal) {
+    setShowNoLocation(false);
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
       next.set("deal", String(deal.id));
@@ -245,6 +285,11 @@ export default function MapPage() {
       next.delete("deal");
       return next;
     });
+  }
+
+  function openNoLocation() {
+    clearSelection();
+    setShowNoLocation(true);
   }
 
   function toggleCategory(key) {
@@ -335,18 +380,34 @@ export default function MapPage() {
                     );
                   })}
                 </div>
+                {noLocationDeals.length > 0 ? (
+                  <button
+                    type="button"
+                    className="mt-2 flex w-full items-center justify-between rounded-lg bg-surface-tertiary px-2.5 py-1.5 text-[11px] font-semibold text-content-secondary"
+                    onClick={openNoLocation}
+                  >
+                    <span>Deals without location</span>
+                    <span className="text-primary">{noLocationDeals.length} · View list</span>
+                  </button>
+                ) : null}
               </div>
             </div>
 
             {visibleDeals.length === 0 ? (
               <div className="absolute inset-x-0 top-28 z-[500] px-4">
                 <div className="rounded-lg border border-border bg-card px-4 py-3 text-center text-xs text-content-muted shadow-sm">
-                  No deals match this filter.
+                  {noLocationDeals.length > 0
+                    ? "No mapped deals match this filter. Check the no-location list."
+                    : "No deals match this filter."}
                 </div>
               </div>
             ) : null}
 
-            <PreviewSheet deal={selected} onClose={clearSelection} />
+            {showNoLocation ? (
+              <NoLocationSheet deals={noLocationDeals} onClose={() => setShowNoLocation(false)} />
+            ) : (
+              <PreviewSheet deal={selected} onClose={clearSelection} />
+            )}
           </MapErrorBoundary>
         </>
       )}

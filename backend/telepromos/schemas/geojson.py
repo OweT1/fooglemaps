@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, Optional
 
 from pydantic import BaseModel
 
@@ -10,7 +10,7 @@ class GeoJSONGeometry(BaseModel):
 
 class GeoJSONFeature(BaseModel):
     type: str = "Feature"
-    geometry: GeoJSONGeometry
+    geometry: Optional[GeoJSONGeometry] = None
     properties: dict[str, Any]
 
 

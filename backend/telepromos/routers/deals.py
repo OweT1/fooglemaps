@@ -91,11 +91,14 @@ async def list_deals(
 
     features = []
     for row in rows:
-        if row.lat is None or row.lng is None:
-            continue
+        geometry = (
+            GeoJSONGeometry(coordinates=[float(row.lng), float(row.lat)])
+            if row.lat is not None and row.lng is not None
+            else None
+        )
         features.append(
             GeoJSONFeature(
-                geometry=GeoJSONGeometry(coordinates=[float(row.lng), float(row.lat)]),
+                geometry=geometry,
                 properties={
                     "id": str(row.id),
                     "title": row.title,
