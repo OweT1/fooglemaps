@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "lint": "eslint src/.",
+    "lint:fix": "eslint src/. --fix"
   },
   "dependencies": {
     "leaflet": "^1.9.4",
@@ -17,8 +19,12 @@
     "react-router-dom": "^7.18.1"
   },
   "devDependencies": {
+    "@eslint-react/eslint-plugin": "^5.30.8",
+    "@eslint/js": "^10.0.1",
     "@vitejs/plugin-react": "^6.0.4",
     "autoprefixer": "^10.5.4",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
     "postcss": "^8.5.22",
     "tailwindcss": "^3.4.19",
     "vite": "^8.1.5"
