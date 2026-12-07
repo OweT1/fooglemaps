@@ -1,15 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
+import { Component, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { MapContainer, TileLayer, Marker, useMap } from "react-leaflet";
 import MarkerClusterGroupDefault from "react-leaflet-cluster";
-
-const MarkerClusterGroup = MarkerClusterGroupDefault.default || MarkerClusterGroupDefault;
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { useDeals } from "../context/DealsContext";
 import CenteredMessage from "../components/CenteredMessage";
-import { DEAL_CATEGORIES, categoryMeta, dealStatus, endsIn, formatDate, startsIn, timeLabel } from "../utils/deal";
+import { DEAL_CATEGORIES, categoryMeta, dealStatus, formatDate, timeLabel } from "../utils/deal";
 
+const MarkerClusterGroup = MarkerClusterGroupDefault.default || MarkerClusterGroupDefault;
 const SINGAPORE = [1.3521, 103.8198];
 
 function statusMeta(deal) {
@@ -46,6 +45,49 @@ function markerIcon(deal, selected) {
     iconAnchor: [size / 2, size + 8],
     popupAnchor: [0, -size],
   });
+}
+
+function clusterIcon(cluster) {
+  const size = 38;
+  return L.divIcon({
+    className: "deal-marker",
+    html: `<div class="deal-cluster">${cluster.getChildCount()}</div>`,
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
+  });
+}
+
+class MapErrorBoundary extends Component {
+  state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error, info) {
+    console.error("Map render failed", error, info);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-6 text-center">
+          <p className="text-sm font-semibold text-content">Map couldn't load</p>
+          <p className="max-w-xs text-xs text-content-muted">
+            Please try again. Your deals are still available in the list.
+          </p>
+          <button
+            type="button"
+            className="rounded-md bg-primary px-3 py-2 text-xs font-semibold text-primary-on"
+            onClick={() => this.setState({ hasError: false })}
+          >
+            Retry map
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
 }
 
 function MapController({ selected, fitToken, bounds }) {
@@ -235,69 +277,77 @@ export default function MapPage() {
         <CenteredMessage text="Loading map..." />
       ) : (
         <>
-          <MapContainer center={SINGAPORE} zoom={11} scrollWheelZoom={false} className="h-full w-full z-0">
-            <TileLayer
-              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-            />
-            <MapController selected={selected} fitToken={fitToken} bounds={bounds} />
-            <LocateListener />
-            <MarkerClusterGroup chunkedLoading maxClusterRadius={48} spiderfyOnMaxZoom showCoverageOnHover={false}>
-              {markers.map((deal) => (
-                <Marker key={deal.id} position={[deal.lat, deal.lng]} icon={deal.icon} eventHandlers={{ click: () => selectDeal(deal) }} />
-              ))}
-            </MarkerClusterGroup>
-          </MapContainer>
+          <MapErrorBoundary>
+            <MapContainer center={SINGAPORE} zoom={11} scrollWheelZoom={false} className="h-full w-full z-0">
+              <TileLayer
+                attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+                url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+              />
+              <MapController selected={selected} fitToken={fitToken} bounds={bounds} />
+              <LocateListener />
+              <MarkerClusterGroup
+                chunkedLoading
+                maxClusterRadius={48}
+                spiderfyOnMaxZoom
+                showCoverageOnHover={false}
+                iconCreateFunction={clusterIcon}
+              >
+                {markers.map((deal) => (
+                  <Marker key={deal.id} position={[deal.lat, deal.lng]} icon={deal.icon} eventHandlers={{ click: () => selectDeal(deal) }} />
+                ))}
+              </MarkerClusterGroup>
+            </MapContainer>
 
-          <div className="map-overlay absolute left-3 right-3 top-3 z-[500]">
-            <div className="map-panel rounded-xl border border-border bg-card p-2 shadow-md">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex gap-1">
-                  {[["all", "All"], ["active", "Active"], ["upcoming", "Upcoming"]].map(([key, label]) => (
-                    <button key={key} type="button" className={`sort-button ${filter === key ? "active" : ""}`} onClick={() => setFilter(key)}>
-                      {label}
-                    </button>
-                  ))}
+            <div className="map-overlay absolute left-3 right-3 top-3 z-[500]">
+              <div className="map-panel rounded-xl border border-border bg-card p-2 shadow-md">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex gap-1">
+                    {[["all", "All"], ["active", "Active"], ["upcoming", "Upcoming"]].map(([key, label]) => (
+                      <button key={key} type="button" className={`sort-button ${filter === key ? "active" : ""}`} onClick={() => setFilter(key)}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button type="button" className="text-[11px] font-semibold text-primary" onClick={() => setFitToken((n) => n + 1)}>Fit</button>
+                    <button type="button" className="text-[11px] font-semibold text-primary" onClick={locateMe}>{locating ? "..." : "Near me"}</button>
+                    <span className="text-[11px] font-semibold text-content-muted">{visibleDeals.length}</span>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <button type="button" className="text-[11px] font-semibold text-primary" onClick={() => setFitToken((n) => n + 1)}>Fit</button>
-                  <button type="button" className="text-[11px] font-semibold text-primary" onClick={locateMe}>{locating ? "..." : "Near me"}</button>
-                  <span className="text-[11px] font-semibold text-content-muted">{visibleDeals.length}</span>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {DEAL_CATEGORIES.map((cat) => {
+                    const active = selectedCategories.has(cat.key);
+                    return (
+                      <button
+                        key={cat.key}
+                        type="button"
+                        className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold"
+                        style={{
+                          borderColor: active ? `var(${cat.color})` : "var(--color-border)",
+                          color: active ? `var(${cat.color})` : "var(--color-text-muted)",
+                          background: active ? `color-mix(in srgb, var(${cat.color}) 12%, transparent)` : "transparent",
+                        }}
+                        onClick={() => toggleCategory(cat.key)}
+                      >
+                        <span className="inline-block h-2 w-2 rounded-full" style={{ background: `var(${cat.color})`, opacity: active ? 1 : 0.35 }} />
+                        {cat.label}
+                      </button>
+                    );
+                  })}
                 </div>
-              </div>
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {DEAL_CATEGORIES.map((cat) => {
-                  const active = selectedCategories.has(cat.key);
-                  return (
-                    <button
-                      key={cat.key}
-                      type="button"
-                      className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold"
-                      style={{
-                        borderColor: active ? `var(${cat.color})` : "var(--color-border)",
-                        color: active ? `var(${cat.color})` : "var(--color-text-muted)",
-                        background: active ? `color-mix(in srgb, var(${cat.color}) 12%, transparent)` : "transparent",
-                      }}
-                      onClick={() => toggleCategory(cat.key)}
-                    >
-                      <span className="inline-block h-2 w-2 rounded-full" style={{ background: `var(${cat.color})`, opacity: active ? 1 : 0.35 }} />
-                      {cat.label}
-                    </button>
-                  );
-                })}
               </div>
             </div>
-          </div>
 
-          {visibleDeals.length === 0 ? (
-            <div className="absolute inset-x-0 top-28 z-[500] px-4">
-              <div className="rounded-lg border border-border bg-card px-4 py-3 text-center text-xs text-content-muted shadow-sm">
-                No deals match this filter.
+            {visibleDeals.length === 0 ? (
+              <div className="absolute inset-x-0 top-28 z-[500] px-4">
+                <div className="rounded-lg border border-border bg-card px-4 py-3 text-center text-xs text-content-muted shadow-sm">
+                  No deals match this filter.
+                </div>
               </div>
-            </div>
-          ) : null}
+            ) : null}
 
-          <PreviewSheet deal={selected} onClose={clearSelection} />
+            <PreviewSheet deal={selected} onClose={clearSelection} />
+          </MapErrorBoundary>
         </>
       )}
     </div>
