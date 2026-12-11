@@ -9,25 +9,22 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from commons import settings
 from commons.db import get_session_factory, close_session_factory
 from commons.instagram import close_instagram_client
 from commons.logger import logger
 from telepromos.bot import get_bot
-from telepromos.models import Deal, DealSource
-from telepromos.notifier import notify_new_deals
 from telepromos.routers import (
     admin_router,
     deals_admin_router,
     deals_router,
+    ingestion_admin_router,
     me_router,
     refresh_router,
     telegram_router,
 )
-from telepromos.services import ingest_source_posts, sync_deal_sources_from_config
+from telepromos.services import run_deal_ingestion
 
 posts_per_creator = settings.posts_per_creator
 _scheduler_task = None
@@ -111,21 +108,17 @@ async def deals_ingestion_loop() -> None:
 
             factory = await get_session_factory()
             async with factory() as session:
-                await sync_deal_sources_from_config(session)
-                result = await session.execute(
-                    select(DealSource).where(DealSource.is_active == True)
+                result = await run_deal_ingestion(
+                    session,
+                    trigger="scheduled",
+                    posts_limit=posts_per_creator,
+                    notify=True,
                 )
-                active_sources = result.scalars().all()
-                new_deals: list[Deal] = []
-                if active_sources:
-                    logger.info("Scheduled deal ingestion for {} source(s)", len(active_sources))
-                    for source in active_sources:
-                        new_deals.extend(
-                            await ingest_source_posts(source, session, posts_limit=posts_per_creator)
-                        )
-                await session.commit()
-                if new_deals:
-                    await notify_new_deals(session, new_deals)
+                logger.info(
+                    "Scheduled deal ingestion finished: {} new deal(s), {} source(s)",
+                    result.total_new_deals,
+                    len(result.sources),
+                )
         except asyncio.CancelledError:
             raise
         except Exception as e:
@@ -181,6 +174,7 @@ app = FastAPI(
         {"name": "refresh", "description": "Manual ingestion trigger for deal sources."},
         {"name": "admin", "description": "Read-only DB inspection endpoints (X-Admin-Secret required)."},
         {"name": "admin-deals", "description": "Admin deal management (Telegram admin required)."},
+        {"name": "admin-ingestion", "description": "Admin deal ingestion runs (Telegram admin required)."},
         {"name": "me", "description": "Telegram-authenticated user endpoints."},
         {"name": "telegram", "description": "Telegram bot webhook."},
     ],
@@ -201,6 +195,7 @@ app.add_middleware(
 
 app.include_router(deals_router, prefix="/api/deals")
 app.include_router(deals_admin_router)
+app.include_router(ingestion_admin_router)
 app.include_router(me_router)
 app.include_router(refresh_router, prefix="/api/refresh")
 app.include_router(admin_router)
