@@ -15,7 +15,12 @@ from .deal import (
     DealUpdate,
 )
 from .geojson import GeoJSONFeature, GeoJSONFeatureCollection, GeoJSONGeometry
-from .ingestion import IngestionRequest, IngestionResponse, IngestionResult
+from .ingestion import (
+    IngestionRequest,
+    IngestionResponse,
+    IngestionResult,
+    IngestionRunRow,
+)
 from .notifications import UpdateNotifications
 
 __all__ = [
@@ -37,5 +42,6 @@ __all__ = [
     "IngestionRequest",
     "IngestionResponse",
     "IngestionResult",
+    "IngestionRunRow",
     "UpdateNotifications",
 ]

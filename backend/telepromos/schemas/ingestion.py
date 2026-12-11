@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from pydantic import BaseModel, Field
 
 from commons import settings
@@ -22,3 +24,17 @@ class IngestionResponse(BaseModel):
     sources: list[IngestionResult]
     total_new_deals: int
     notified: bool
+
+
+class IngestionRunRow(BaseModel):
+    id: str
+    trigger: str
+    status: str
+    started_at: datetime
+    finished_at: datetime | None = None
+    posts_limit: int | None = None
+    sources_total: int = 0
+    sources_failed: int = 0
+    new_deals: int = 0
+    error: str | None = None
+    results: list[IngestionResult] = Field(default_factory=list)
