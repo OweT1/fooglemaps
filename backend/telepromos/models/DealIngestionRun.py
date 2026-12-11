@@ -19,10 +19,13 @@ class DealIngestionRun(Base):
         String(32), nullable=False, server_default="manual"
     )
     status: Mapped[str] = mapped_column(
-        String(32), nullable=False, server_default="running"
+        String(32), nullable=False, server_default="running", index=True
     )
     started_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+        index=True,
     )
     finished_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
