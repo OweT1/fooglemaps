@@ -12,6 +12,10 @@ from telepromos.schemas import IngestionResponse, IngestionResult
 from .deals_ingestor import ingest_source_posts, sync_deal_sources_from_config
 
 
+def _error_message(exc: Exception) -> str:
+    return str(exc) or exc.__class__.__name__
+
+
 async def start_ingestion_run(
     session: AsyncSession,
     *,
@@ -126,7 +130,7 @@ async def run_deal_ingestion(
                         username=deal_source.username,
                         media_source=deal_source.media_source,
                         new_deals=0,
-                        error=str(exc),
+                        error=_error_message(exc),
                     )
                 )
                 continue
@@ -150,7 +154,7 @@ async def run_deal_ingestion(
             run_id,
             results=[result.model_dump() for result in results],
             new_deals=len(new_deals),
-            error=str(exc),
+            error=_error_message(exc),
         )
         raise
 
