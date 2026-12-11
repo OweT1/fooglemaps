@@ -12,6 +12,7 @@ import TelegramGate from "./pages/TelegramGate";
 import AdminRoute from "./components/AdminRoute";
 import AdminDealsPage from "./pages/AdminDealsPage";
 import AdminDealEditPage from "./pages/AdminDealEditPage";
+import AdminIngestionPage from "./pages/AdminIngestionPage";
 
 export default function App() {
   const inApp = isInTelegram || isDevMode;
@@ -40,6 +41,14 @@ export default function App() {
                 element={
                   <AdminRoute>
                     <AdminDealEditPage />
+                  </AdminRoute>
+                }
+              />
+              <Route
+                path="/admin/ingestion"
+                element={
+                  <AdminRoute>
+                    <AdminIngestionPage />
                   </AdminRoute>
                 }
               />

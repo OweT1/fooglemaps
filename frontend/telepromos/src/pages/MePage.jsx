@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { apiFetch, isDevMode } from "../api";
 import { initDataUnsafe, webApp } from "../telegram/webApp";
-import CenteredMessage from "../components/CenteredMessage";
 
 function Avatar({ user }) {
   if (!user) return null;
@@ -111,29 +110,55 @@ export default function MePage() {
       </section>
 
       {isAdmin ? (
-        <section className="mt-4 rounded-lg border border-border bg-card">
-          <button
-            type="button"
-            className="flex w-full items-center justify-between px-4 py-3.5 text-left"
-            onClick={() => navigate("/admin/deals")}
-          >
-            <div>
-              <div className="text-sm font-medium text-content">Deals admin</div>
-              <div className="text-xs text-content-muted mt-0.5">
-                Open the deal management page
-              </div>
-            </div>
-            <span
-              className="flex h-8 w-8 items-center justify-center rounded-md border border-border text-content-secondary"
-              aria-hidden="true"
+        <>
+          <section className="mt-4 rounded-lg border border-border bg-card">
+            <button
+              type="button"
+              className="flex w-full items-center justify-between px-4 py-3.5 text-left"
+              onClick={() => navigate("/admin/deals")}
             >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M7 17 17 7" />
-                <path d="M7 7h10v10" />
-              </svg>
-            </span>
-          </button>
-        </section>
+              <div>
+                <div className="text-sm font-medium text-content">Deals admin</div>
+                <div className="text-xs text-content-muted mt-0.5">
+                  Open the deal management page
+                </div>
+              </div>
+              <span
+                className="flex h-8 w-8 items-center justify-center rounded-md border border-border text-content-secondary"
+                aria-hidden="true"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M7 17 17 7" />
+                  <path d="M7 7h10v10" />
+                </svg>
+              </span>
+            </button>
+          </section>
+
+          <section className="mt-4 rounded-lg border border-border bg-card">
+            <button
+              type="button"
+              className="flex w-full items-center justify-between px-4 py-3.5 text-left"
+              onClick={() => navigate("/admin/ingestion")}
+            >
+              <div>
+                <div className="text-sm font-medium text-content">Data ingestion</div>
+                <div className="text-xs text-content-muted mt-0.5">
+                  Run ingestion and review past runs
+                </div>
+              </div>
+              <span
+                className="flex h-8 w-8 items-center justify-center rounded-md border border-border text-content-secondary"
+                aria-hidden="true"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M7 17 17 7" />
+                  <path d="M7 7h10v10" />
+                </svg>
+              </span>
+            </button>
+          </section>
+        </>
       ) : null}
 
       {isDevMode ? (
