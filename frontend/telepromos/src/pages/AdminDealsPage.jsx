@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { apiFetch, isDevMode } from "../api";
 import { FIXTURES } from "../data/deals";
+import AdminTabs from "../components/AdminTabs";
 import CenteredMessage from "../components/CenteredMessage";
 import { dealStatus } from "../utils/deal";
 
@@ -58,12 +59,6 @@ function Detail({ label, value }) {
   );
 }
 
-function formatMediaSource(value) {
-  if (value === "telegram") return "Telegram";
-  if (value === "instagram") return "Instagram";
-  return value || "Unknown";
-}
-
 export default function AdminDealsPage() {
   const [deals, setDeals] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -71,16 +66,6 @@ export default function AdminDealsPage() {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
   const [reloadKey, setReloadKey] = useState(0);
-
-  const [sources, setSources] = useState([]);
-  const [sourcesLoading, setSourcesLoading] = useState(false);
-  const [showIngest, setShowIngest] = useState(false);
-  const [ingestSourceId, setIngestSourceId] = useState("");
-  const [postsLimit, setPostsLimit] = useState("10");
-  const [notify, setNotify] = useState(true);
-  const [ingesting, setIngesting] = useState(false);
-  const [ingestError, setIngestError] = useState(null);
-  const [ingestResult, setIngestResult] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -103,57 +88,6 @@ export default function AdminDealsPage() {
       cancelled = true;
     };
   }, [reloadKey]);
-
-  async function loadSources() {
-    setSourcesLoading(true);
-    setIngestError(null);
-    try {
-      const data = isDevMode
-        ? [
-            { id: "fixture-1", username: "sgfooddeals", media_source: "instagram", is_active: true },
-            { id: "fixture-2", username: "promoalerts", media_source: "telegram", is_active: true },
-          ]
-        : await apiFetch("/admin/deals/sources?limit=200");
-      setSources(data);
-    } catch (e) {
-      setIngestError(e.message);
-    } finally {
-      setSourcesLoading(false);
-    }
-  }
-
-  async function openIngest() {
-    setShowIngest(true);
-    setIngestResult(null);
-    setIngestError(null);
-    if (sources.length === 0) await loadSources();
-  }
-
-  async function submitIngest(event) {
-    event.preventDefault();
-    if (isDevMode) return;
-    setIngesting(true);
-    setIngestError(null);
-    setIngestResult(null);
-    try {
-      const payload = {
-        posts_limit: Math.max(1, Math.min(50, Number(postsLimit) || 10)),
-        notify,
-      };
-      if (ingestSourceId) payload.source_id = ingestSourceId;
-      const data = await apiFetch("/admin/deals/ingest", {
-        method: "POST",
-        body: JSON.stringify(payload),
-      });
-      setIngestResult(data);
-      setReloadKey((key) => key + 1);
-      await loadSources();
-    } catch (e) {
-      setIngestError(e.message);
-    } finally {
-      setIngesting(false);
-    }
-  }
 
   const filteredDeals = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -183,6 +117,8 @@ export default function AdminDealsPage() {
 
   return (
     <div className="px-4 pt-4 pb-8">
+      <AdminTabs />
+
       <div className="flex items-start justify-between gap-3">
         <div>
           <h1 className="text-lg font-bold text-content">Deals admin</h1>
@@ -190,137 +126,14 @@ export default function AdminDealsPage() {
             Review and edit deal configuration
           </p>
         </div>
-        <div className="flex gap-2 rounded-lg border border-border bg-card p-2">
-          <button
-            type="button"
-            className="rounded-md border border-border bg-surface px-3 py-1.5 text-xs font-medium text-content-secondary"
-            onClick={openIngest}
-          >
-            Ingest data
-          </button>
-          <button
-            type="button"
-            className="rounded-md border border-border bg-surface px-3 py-1.5 text-xs font-medium text-content-secondary"
-            onClick={() => setReloadKey((key) => key + 1)}
-          >
-            Refresh
-          </button>
-        </div>
+        <button
+          type="button"
+          className="rounded-md border border-border bg-surface px-3 py-1.5 text-xs font-medium text-content-secondary"
+          onClick={() => setReloadKey((key) => key + 1)}
+        >
+          Refresh
+        </button>
       </div>
-
-      {showIngest ? (
-        <section className="mt-4 rounded-lg border border-border bg-card p-4">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <h2 className="text-sm font-semibold text-content">Ingest deals</h2>
-              <p className="mt-0.5 text-xs text-content-muted">
-                Pull posts from a configured source and run deal extraction.
-              </p>
-            </div>
-            <button
-              type="button"
-              className="text-xs font-medium text-content-muted"
-              onClick={() => setShowIngest(false)}
-            >
-              Close
-            </button>
-          </div>
-
-          <form className="mt-3 space-y-3" onSubmit={submitIngest}>
-            <label className="block">
-              <span className="text-xs font-semibold text-content-secondary">Source</span>
-              <select
-                value={ingestSourceId}
-                onChange={(event) => setIngestSourceId(event.target.value)}
-                className="mt-1 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-content"
-                disabled={sourcesLoading || ingesting}
-              >
-                <option value="">All active Instagram sources</option>
-                {sources.map((source) => (
-                  <option key={source.id} value={source.id}>
-                    {source.username} ({formatMediaSource(source.media_source)}
-                    {source.is_active ? "" : ", inactive"})
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="block">
-              <span className="text-xs font-semibold text-content-secondary">Posts to ingest</span>
-              <input
-                type="number"
-                min="1"
-                max="50"
-                value={postsLimit}
-                onChange={(event) => setPostsLimit(event.target.value)}
-                className="mt-1 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-content"
-                disabled={ingesting}
-              />
-              <span className="mt-1 block text-[11px] text-content-muted">
-                Max 50 posts per source. Existing post shortcodes are skipped.
-              </span>
-            </label>
-
-            <label className="flex items-center gap-2 text-xs text-content-secondary">
-              <input
-                type="checkbox"
-                checked={notify}
-                onChange={(event) => setNotify(event.target.checked)}
-                disabled={ingesting}
-              />
-              Send Telegram notifications for new deals
-            </label>
-
-            {isDevMode ? (
-              <p className="text-[11px] text-content-muted">
-                Dev mode: ingestion is disabled; this form shows the intended flow.
-              </p>
-            ) : null}
-
-            {ingestError ? (
-              <p className="text-xs text-danger">{ingestError}</p>
-            ) : null}
-
-            {ingestResult ? (
-              <div className="rounded-md bg-surface px-3 py-2 text-xs text-content-secondary">
-                <div className="font-medium text-content">
-                  Ingested {ingestResult.total_new_deals} new deal
-                  {ingestResult.total_new_deals === 1 ? "" : "s"}
-                  {ingestResult.notified ? " and notified users" : ""}.
-                </div>
-                {ingestResult.sources?.length ? (
-                  <ul className="mt-1 space-y-0.5">
-                    {ingestResult.sources.map((result) => (
-                      <li key={result.source_id}>
-                        {result.username}: {result.new_deals} new
-                        {result.error ? ` (${result.error})` : ""}
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-              </div>
-            ) : null}
-
-            <div className="flex gap-2">
-              <button
-                type="submit"
-                className="rounded-md bg-primary px-3 py-2 text-xs font-semibold text-primary-on disabled:opacity-60"
-                disabled={ingesting || isDevMode}
-              >
-                {ingesting ? "Ingesting..." : "Run ingestion"}
-              </button>
-              <button
-                type="button"
-                className="rounded-md border border-border px-3 py-2 text-xs font-medium text-content-secondary"
-                onClick={loadSources}
-                disabled={sourcesLoading || ingesting}
-              >
-                {sourcesLoading ? "Loading sources..." : "Reload sources"}
-              </button>
-            </div>
-          </form>
-        </section>
-      ) : null}
 
       <section className="mt-4 rounded-lg border border-border bg-card p-3">
         <input
