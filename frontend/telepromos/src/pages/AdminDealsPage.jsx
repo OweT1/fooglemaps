@@ -121,9 +121,9 @@ export default function AdminDealsPage() {
 
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h1 className="text-lg font-bold text-content">Deals admin</h1>
+          <h1 className="text-lg font-bold text-content">Deals management &amp; ingestion</h1>
           <p className="mt-0.5 text-xs text-content-muted">
-            Review and edit deal configuration
+            Review deals or run data ingestion
           </p>
         </div>
         <button
