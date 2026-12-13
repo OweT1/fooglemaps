@@ -10,8 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from commons.db import get_db_session
 from telepromos.models import Deal, DealPost, DealSource
-from telepromos.schemas import AdminDealDetail, AdminDealRow, AdminSourceRow, DealUpdate, IngestionRequest, IngestionResponse
-from telepromos.services import run_deal_ingestion, sync_deal_sources_from_config
+from telepromos.schemas import AdminDealDetail, AdminDealRow, AdminSourceRow, DealUpdate, IngestionRequest, IngestionRunRow
+from telepromos.services import enqueue_ingestion_run, sync_deal_sources_from_config
 from telepromos.telegram_auth import get_current_admin_user
 
 router = APIRouter(prefix="/api/admin/deals", tags=["admin-deals"])
@@ -184,7 +184,7 @@ async def update_admin_deal(
     return _serialize(updated_deal, lat, lng, source_shortcode)
 
 
-@router.post("/ingest", response_model=IngestionResponse, dependencies=[Depends(get_current_admin_user)])
+@router.post("/ingest", response_model=IngestionRunRow, status_code=202, dependencies=[Depends(get_current_admin_user)])
 async def ingest_admin_deals(
     payload: IngestionRequest,
     session: AsyncSession = Depends(get_db_session),
@@ -195,14 +195,14 @@ async def ingest_admin_deals(
             source_id = UUID(payload.source_id)
         except ValueError:
             raise HTTPException(status_code=404, detail="Source not found")
+        if await session.get(DealSource, source_id) is None:
+            raise HTTPException(status_code=404, detail="Source not found")
 
-    try:
-        return await run_deal_ingestion(
-            session,
-            trigger="manual",
-            posts_limit=payload.posts_limit,
-            source_id=source_id,
-            notify=payload.notify,
-        )
-    except ValueError:
-        raise HTTPException(status_code=404, detail="Source not found")
+    run = await enqueue_ingestion_run(
+        session,
+        trigger="manual",
+        posts_limit=payload.posts_limit,
+        source_id=source_id,
+        notify=payload.notify,
+    )
+    return IngestionRunRow.from_run(run)
