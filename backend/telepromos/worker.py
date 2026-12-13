@@ -7,9 +7,8 @@ from commons import settings
 from commons.db import get_session_factory
 from commons.logger import logger
 from telepromos.models import DealIngestionRun
+from telepromos.schemas import IngestionStatus
 from telepromos.services.ingestion_runs import (
-    PENDING,
-    RUNNING,
     claim_next_pending_run,
     mark_stuck_runs,
     process_ingestion_run,
@@ -110,8 +109,8 @@ async def ingestion_poller_loop() -> None:
 
             # 3) Report the resulting health snapshot (running is 0 or 1).
             async with factory() as session:
-                running = await _count_status(session, RUNNING)
-                pending = await _count_status(session, PENDING)
+                running = await _count_status(session, IngestionStatus.RUNNING)
+                pending = await _count_status(session, IngestionStatus.PENDING)
 
             _health.update(
                 running=running,

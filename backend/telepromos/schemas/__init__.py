@@ -20,6 +20,8 @@ from .ingestion import (
     IngestionResponse,
     IngestionResult,
     IngestionRunRow,
+    IngestionStatus,
+    RetryIngestionStatus,
 )
 from .notifications import UpdateNotifications
 
@@ -43,5 +45,7 @@ __all__ = [
     "IngestionResponse",
     "IngestionResult",
     "IngestionRunRow",
+    "IngestionStatus",
+    "RetryIngestionStatus",
     "UpdateNotifications",
 ]
