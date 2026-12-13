@@ -1,32 +1,16 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from commons.db import get_db_session
-from telepromos.models import DealIngestionRun
-from telepromos.schemas import IngestionRequest, IngestionResponse, IngestionRunRow
-from telepromos.services import run_deal_ingestion
+from telepromos.models import DealIngestionRun, DealSource
+from telepromos.schemas import IngestionRequest, IngestionRunRow
+from telepromos.services import enqueue_ingestion_run, retry_ingestion_run
 from telepromos.telegram_auth import get_current_admin_user
 
 router = APIRouter(prefix="/api/admin/ingestion", tags=["admin-ingestion"])
-
-
-def _serialize_run(run: DealIngestionRun) -> IngestionRunRow:
-    return IngestionRunRow(
-        id=str(run.id),
-        trigger=run.trigger,
-        status=run.status,
-        started_at=run.started_at,
-        finished_at=run.finished_at,
-        posts_limit=run.posts_limit,
-        sources_total=run.sources_total,
-        sources_failed=run.sources_failed,
-        new_deals=run.new_deals,
-        error=run.error,
-        results=run.results or [],
-    )
 
 
 @router.get(
@@ -41,16 +25,17 @@ async def list_ingestion_runs(
 ):
     result = await session.execute(
         select(DealIngestionRun)
-        .order_by(DealIngestionRun.started_at.desc())
+        .order_by(DealIngestionRun.created_at.desc())
         .limit(limit)
         .offset(offset)
     )
-    return [_serialize_run(run) for run in result.scalars().all()]
+    return [IngestionRunRow.from_run(run) for run in result.scalars().all()]
 
 
 @router.post(
     "/run",
-    response_model=IngestionResponse,
+    response_model=IngestionRunRow,
+    status_code=status.HTTP_202_ACCEPTED,
     dependencies=[Depends(get_current_admin_user)],
 )
 async def trigger_ingestion(
@@ -63,14 +48,33 @@ async def trigger_ingestion(
             source_id = UUID(payload.source_id)
         except ValueError:
             raise HTTPException(status_code=404, detail="Source not found")
+        if await session.get(DealSource, source_id) is None:
+            raise HTTPException(status_code=404, detail="Source not found")
 
+    run = await enqueue_ingestion_run(
+        session,
+        trigger="manual",
+        posts_limit=payload.posts_limit,
+        source_id=source_id,
+        notify=payload.notify,
+    )
+    return IngestionRunRow.from_run(run)
+
+
+@router.post(
+    "/runs/{run_id}/retry",
+    response_model=IngestionRunRow,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(get_current_admin_user)],
+)
+async def retry_run(
+    run_id: UUID,
+    session: AsyncSession = Depends(get_db_session),
+):
     try:
-        return await run_deal_ingestion(
-            session,
-            trigger="manual",
-            posts_limit=payload.posts_limit,
-            source_id=source_id,
-            notify=payload.notify,
-        )
-    except ValueError:
-        raise HTTPException(status_code=404, detail="Source not found")
+        run = await retry_ingestion_run(session, run_id)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="Run not found")
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    return IngestionRunRow.from_run(run)

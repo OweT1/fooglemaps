@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -19,13 +19,15 @@ class DealIngestionRun(Base):
         String(32), nullable=False, server_default="manual"
     )
     status: Mapped[str] = mapped_column(
-        String(32), nullable=False, server_default="running", index=True
+        String(32), nullable=False, server_default="pending", index=True
     )
-    started_at: Mapped[datetime] = mapped_column(
+    created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
         nullable=False,
-        index=True,
+    )
+    started_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
     )
     finished_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
@@ -33,6 +35,12 @@ class DealIngestionRun(Base):
     posts_limit: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     source_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         ForeignKey("deal_sources.id", ondelete="SET NULL"), nullable=True
+    )
+    notify: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="true"
+    )
+    attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="0"
     )
     sources_total: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default="0"
