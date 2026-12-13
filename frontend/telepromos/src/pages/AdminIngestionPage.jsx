@@ -4,10 +4,12 @@ import AdminTabs from "../components/AdminTabs";
 import CenteredMessage from "../components/CenteredMessage";
 
 const STATUS_STYLES = {
-  success: "bg-surface text-success",
+  pending: "bg-surface text-content-muted",
+  running: "bg-surface text-primary",
+  successful: "bg-surface text-success",
   partial: "bg-surface text-content-secondary",
   failed: "bg-surface text-danger",
-  running: "bg-surface text-content-muted",
+  stuck: "bg-surface text-danger",
 };
 
 function formatDateTime(value) {
@@ -48,12 +50,31 @@ function fixtureRuns() {
   const now = Date.now();
   return [
     {
+      id: "fixture-run-pending",
+      trigger: "manual",
+      status: "pending",
+      created_at: new Date(now - 1000 * 10).toISOString(),
+      started_at: null,
+      finished_at: null,
+      posts_limit: 10,
+      attempts: 0,
+      notify: true,
+      sources_total: 0,
+      sources_failed: 0,
+      new_deals: 0,
+      error: null,
+      results: [],
+    },
+    {
       id: "fixture-run-1",
       trigger: "scheduled",
       status: "partial",
+      created_at: new Date(now - 1000 * 60 * 30).toISOString(),
       started_at: new Date(now - 1000 * 60 * 30).toISOString(),
       finished_at: new Date(now - 1000 * 60 * 30 + 42000).toISOString(),
       posts_limit: 10,
+      attempts: 1,
+      notify: true,
       sources_total: 2,
       sources_failed: 1,
       new_deals: 3,
@@ -78,10 +99,13 @@ function fixtureRuns() {
     {
       id: "fixture-run-2",
       trigger: "manual",
-      status: "success",
+      status: "successful",
+      created_at: new Date(now - 1000 * 60 * 60 * 6).toISOString(),
       started_at: new Date(now - 1000 * 60 * 60 * 6).toISOString(),
       finished_at: new Date(now - 1000 * 60 * 60 * 6 + 18000).toISOString(),
       posts_limit: 10,
+      attempts: 1,
+      notify: true,
       sources_total: 1,
       sources_failed: 0,
       new_deals: 2,
@@ -96,6 +120,22 @@ function fixtureRuns() {
         },
       ],
     },
+    {
+      id: "fixture-run-3",
+      trigger: "scheduled",
+      status: "stuck",
+      created_at: new Date(now - 1000 * 60 * 60 * 3).toISOString(),
+      started_at: new Date(now - 1000 * 60 * 60 * 3).toISOString(),
+      finished_at: new Date(now - 1000 * 60 * 55).toISOString(),
+      posts_limit: 10,
+      attempts: 2,
+      notify: true,
+      sources_total: 0,
+      sources_failed: 0,
+      new_deals: 0,
+      error: "Run exceeded 300s without finishing; marked stuck",
+      results: [],
+    },
   ];
 }
 
@@ -103,7 +143,7 @@ function StatusBadge({ status }) {
   return (
     <span
       className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
-        STATUS_STYLES[status] ?? STATUS_STYLES.running
+        STATUS_STYLES[status] ?? STATUS_STYLES.pending
       }`}
     >
       {status}
@@ -111,24 +151,26 @@ function StatusBadge({ status }) {
   );
 }
 
-function RunRow({ run, expanded, onToggle }) {
+function RunRow({ run, expanded, onToggle, onRetry, retrying }) {
   const hasDetails = Boolean(run.error) || Boolean(run.results?.length);
+  const canRetry =
+    run.status === "partial" || run.status === "failed" || run.status === "stuck";
   return (
     <div className="rounded-lg border border-border bg-card">
-      <button
-        type="button"
-        className="flex w-full items-start justify-between gap-3 p-3 text-left"
-        onClick={onToggle}
-        disabled={!hasDetails}
-      >
-        <div className="min-w-0 flex-1">
+      <div className="flex w-full items-start justify-between gap-3 p-3">
+        <button
+          type="button"
+          className="min-w-0 flex-1 text-left"
+          onClick={onToggle}
+          disabled={!hasDetails}
+        >
           <div className="flex flex-wrap items-center gap-2">
             <StatusBadge status={run.status} />
             <span className="text-[11px] font-medium capitalize text-content-secondary">
               {run.trigger}
             </span>
             <span className="text-[11px] text-content-muted">
-              {formatDateTime(run.started_at)}
+              {formatDateTime(run.created_at || run.started_at)}
             </span>
           </div>
           <div className="mt-1.5 text-xs text-content-secondary">
@@ -142,13 +184,25 @@ function RunRow({ run, expanded, onToggle }) {
           {run.error ? (
             <p className="mt-1 line-clamp-2 text-xs text-danger">{run.error}</p>
           ) : null}
+        </button>
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          {hasDetails ? (
+            <span className="text-[11px] text-content-muted">
+              {expanded ? "Hide" : "Details"}
+            </span>
+          ) : null}
+          {canRetry ? (
+            <button
+              type="button"
+              className="rounded-md border border-border px-2 py-1 text-[11px] font-medium text-primary disabled:opacity-60"
+              onClick={() => onRetry(run.id)}
+              disabled={retrying}
+            >
+              {retrying ? "Queuing..." : "Retry"}
+            </button>
+          ) : null}
         </div>
-        {hasDetails ? (
-          <span className="shrink-0 text-[11px] text-content-muted">
-            {expanded ? "Hide" : "Details"}
-          </span>
-        ) : null}
-      </button>
+      </div>
 
       {expanded && hasDetails ? (
         <div className="border-t border-border px-3 py-2">
@@ -187,11 +241,13 @@ export default function AdminIngestionPage() {
   const [notify, setNotify] = useState(true);
   const [ingesting, setIngesting] = useState(false);
   const [ingestError, setIngestError] = useState(null);
-  const [ingestResult, setIngestResult] = useState(null);
+  const [queuedRun, setQueuedRun] = useState(null);
 
   const [runs, setRuns] = useState([]);
   const [runsLoading, setRunsLoading] = useState(true);
   const [runsError, setRunsError] = useState(null);
+  const [retryError, setRetryError] = useState(null);
+  const [retryingRunId, setRetryingRunId] = useState(null);
   const [expandedRunId, setExpandedRunId] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -239,12 +295,24 @@ export default function AdminIngestionPage() {
     };
   }, [reloadKey]);
 
+  // Keep polling while a run is queued or in progress so the page reflects the
+  // scheduler picking it up without a manual refresh.
+  useEffect(() => {
+    if (isDevMode) return undefined;
+    const active = runs.some(
+      (run) => run.status === "pending" || run.status === "running"
+    );
+    if (!active) return undefined;
+    const id = setInterval(() => setReloadKey((key) => key + 1), 15000);
+    return () => clearInterval(id);
+  }, [runs]);
+
   async function submitIngest(event) {
     event.preventDefault();
     if (isDevMode) return;
     setIngesting(true);
     setIngestError(null);
-    setIngestResult(null);
+    setQueuedRun(null);
     try {
       const payload = {
         posts_limit: Math.max(1, Math.min(50, Number(postsLimit) || 10)),
@@ -255,7 +323,7 @@ export default function AdminIngestionPage() {
         method: "POST",
         body: JSON.stringify(payload),
       });
-      setIngestResult(data);
+      setQueuedRun(data);
       setReloadKey((key) => key + 1);
     } catch (e) {
       setIngestError(e.message);
@@ -264,9 +332,26 @@ export default function AdminIngestionPage() {
     }
   }
 
+  async function retryRun(runId) {
+    if (isDevMode) return;
+    setRetryingRunId(runId);
+    setRetryError(null);
+    try {
+      await apiFetch(`/admin/ingestion/runs/${runId}/retry`, { method: "POST" });
+      setReloadKey((key) => key + 1);
+    } catch (e) {
+      setRetryError(e.message);
+    } finally {
+      setRetryingRunId(null);
+    }
+  }
+
   function toggleRun(runId) {
     setExpandedRunId((current) => (current === runId ? null : runId));
   }
+
+  const runningCount = runs.filter((run) => run.status === "running").length;
+  const pendingCount = runs.filter((run) => run.status === "pending").length;
 
   return (
     <div className="px-4 pt-4 pb-8">
@@ -276,15 +361,16 @@ export default function AdminIngestionPage() {
         <div>
           <h1 className="text-lg font-bold text-content">Data ingestion</h1>
           <p className="mt-0.5 text-xs text-content-muted">
-            Ingest deals from configured sources and review past runs
+            Queue ingestion jobs and review past runs
           </p>
         </div>
       </div>
 
       <section className="mt-4 rounded-lg border border-border bg-card p-4">
-        <h2 className="text-sm font-semibold text-content">Ingest deals</h2>
+        <h2 className="text-sm font-semibold text-content">Queue ingestion</h2>
         <p className="mt-0.5 text-xs text-content-muted">
-          Pull posts from a configured source and run deal extraction.
+          Jobs are processed by the scheduler one at a time, so they keep running
+          even if you leave this page.
         </p>
 
         <form className="mt-3 space-y-3" onSubmit={submitIngest}>
@@ -342,23 +428,10 @@ export default function AdminIngestionPage() {
 
           {ingestError ? <p className="text-xs text-danger">{ingestError}</p> : null}
 
-          {ingestResult ? (
+          {queuedRun ? (
             <div className="rounded-md bg-surface px-3 py-2 text-xs text-content-secondary">
-              <div className="font-medium text-content">
-                Ingested {ingestResult.total_new_deals} new deal
-                {ingestResult.total_new_deals === 1 ? "" : "s"}
-                {ingestResult.notified ? " and notified users" : ""}.
-              </div>
-              {ingestResult.sources?.length ? (
-                <ul className="mt-1 space-y-0.5">
-                  {ingestResult.sources.map((result) => (
-                    <li key={result.source_id}>
-                      {result.username}: {result.new_deals} new
-                      {result.error ? ` (${result.error})` : ""}
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
+              <span className="font-medium text-content">Run queued.</span> The
+              scheduler will process it within ~30s as a single job.
             </div>
           ) : null}
 
@@ -368,7 +441,7 @@ export default function AdminIngestionPage() {
               className="rounded-md bg-primary px-3 py-2 text-xs font-semibold text-primary-on disabled:opacity-60"
               disabled={ingesting || isDevMode}
             >
-              {ingesting ? "Ingesting..." : "Run ingestion"}
+              {ingesting ? "Queuing..." : "Queue ingestion"}
             </button>
             <button
               type="button"
@@ -394,6 +467,11 @@ export default function AdminIngestionPage() {
             Refresh
           </button>
         </div>
+        <p className="mt-0.5 text-[11px] text-content-muted">
+          Scheduler: {runningCount}/1 running · {pendingCount} pending
+        </p>
+
+        {retryError ? <p className="mt-2 text-xs text-danger">{retryError}</p> : null}
 
         {runsError ? (
           <CenteredMessage text={runsError}>
@@ -416,6 +494,8 @@ export default function AdminIngestionPage() {
                 run={run}
                 expanded={expandedRunId === run.id}
                 onToggle={() => toggleRun(run.id)}
+                onRetry={retryRun}
+                retrying={retryingRunId === run.id}
               />
             ))}
           </div>
