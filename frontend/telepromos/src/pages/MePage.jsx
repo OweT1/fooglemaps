@@ -15,7 +15,10 @@ function Avatar({ user }) {
   return (
     <div
       className="flex items-center justify-center h-16 w-16 rounded-full text-lg font-bold"
-      style={{ color: "var(--color-on-primary)", background: "var(--color-primary)" }}
+      style={{
+        color: "var(--color-on-primary)",
+        background: "var(--color-primary)",
+      }}
     >
       {initials || "?"}
     </div>
@@ -28,7 +31,11 @@ function Toggle({ checked, onChange }) {
       role="switch"
       aria-checked={checked}
       className="toggle-track"
-      style={{ background: checked ? "var(--color-primary)" : "var(--color-bg-tertiary)" }}
+      style={{
+        background: checked
+          ? "var(--color-primary)"
+          : "var(--color-bg-tertiary)",
+      }}
       onClick={() => onChange(!checked)}
     >
       <div
@@ -89,14 +96,18 @@ export default function MePage() {
           {user && user.username ? (
             <div className="text-xs text-content-muted">@{user.username}</div>
           ) : null}
-          <div className="text-[11px] text-content-muted mt-0.5">via Telegram Mini App</div>
+          <div className="text-[11px] text-content-muted mt-0.5">
+            via Telegram Mini App
+          </div>
         </div>
       </div>
 
       <section className="mt-4 rounded-lg border border-border bg-card">
         <div className="flex items-center justify-between px-4 py-3.5">
           <div>
-            <div className="text-sm font-medium text-content">Deal notifications</div>
+            <div className="text-sm font-medium text-content">
+              Deal notifications
+            </div>
             <div className="text-xs text-content-muted mt-0.5">
               Get a message when new deals are added
             </div>
@@ -128,7 +139,16 @@ export default function MePage() {
               className="flex h-8 w-8 items-center justify-center rounded-md border border-border text-content-secondary"
               aria-hidden="true"
             >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
                 <path d="M7 17 17 7" />
                 <path d="M7 7h10v10" />
               </svg>
@@ -145,7 +165,7 @@ export default function MePage() {
 
       {webApp ? (
         <p className="mt-6 text-[11px] text-center text-content-muted">
-          Mini App v0.2.0
+          Mini App v0.2.1
         </p>
       ) : null}
     </div>
