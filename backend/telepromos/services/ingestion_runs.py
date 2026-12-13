@@ -1,9 +1,10 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from commons import settings
 from commons.logger import logger
 from telepromos.models import Deal, DealIngestionRun, DealSource
 from telepromos.notifier import notify_new_deals
@@ -11,28 +12,136 @@ from telepromos.schemas import IngestionResponse, IngestionResult
 
 from .deals_ingestor import ingest_source_posts, sync_deal_sources_from_config
 
+PENDING = "pending"
+RUNNING = "running"
+SUCCESSFUL = "successful"
+PARTIAL = "partial"
+FAILED = "failed"
+STUCK = "stuck"
+
+RETRYABLE_STATUSES = (PARTIAL, FAILED, STUCK)
+
 
 def _error_message(exc: Exception) -> str:
     return str(exc) or exc.__class__.__name__
 
 
-async def start_ingestion_run(
+async def enqueue_ingestion_run(
     session: AsyncSession,
     *,
     trigger: str,
     posts_limit: int | None = None,
     source_id: UUID | None = None,
-) -> UUID:
+    notify: bool = True,
+) -> DealIngestionRun:
+    """Queue a PENDING ingestion run for the poller to pick up.
+
+    If an identical run (same trigger + source) is already pending, the
+    existing run is returned instead of queuing a duplicate.
+    """
+    existing_query = select(DealIngestionRun).where(
+        DealIngestionRun.status == PENDING,
+        DealIngestionRun.trigger == trigger,
+    )
+    if source_id is None:
+        existing_query = existing_query.where(DealIngestionRun.source_id.is_(None))
+    else:
+        existing_query = existing_query.where(DealIngestionRun.source_id == source_id)
+
+    existing = (
+        await session.execute(existing_query.order_by(DealIngestionRun.created_at).limit(1))
+    ).scalar_one_or_none()
+    if existing is not None:
+        logger.info(
+            "Ingestion run already pending (trigger={} source={}), reusing {}",
+            trigger,
+            source_id,
+            existing.id,
+        )
+        return existing
+
     run = DealIngestionRun(
         trigger=trigger,
-        status="running",
+        status=PENDING,
         posts_limit=posts_limit,
         source_id=source_id,
+        notify=notify,
     )
     session.add(run)
     await session.commit()
     await session.refresh(run)
+    logger.info("Queued ingestion run {} (trigger={} source={})", run.id, trigger, source_id)
+    return run
+
+
+async def claim_next_pending_run(session: AsyncSession) -> UUID | None:
+    """Atomically claim the oldest pending run and mark it RUNNING.
+
+    Uses ``FOR UPDATE SKIP LOCKED`` so concurrent pollers never claim the same
+    run. The caller must be inside a transaction; the commit here releases the
+    row lock while leaving the run marked RUNNING.
+    """
+    stmt = (
+        select(DealIngestionRun)
+        .where(DealIngestionRun.status == PENDING)
+        .order_by(DealIngestionRun.created_at.asc())
+        .limit(1)
+        .with_for_update(skip_locked=True)
+    )
+    run = (await session.execute(stmt)).scalar_one_or_none()
+    if run is None:
+        return None
+
+    run.status = RUNNING
+    run.started_at = datetime.now(timezone.utc)
+    run.attempts = (run.attempts or 0) + 1
+    await session.commit()
     return run.id
+
+
+async def mark_stuck_runs(session: AsyncSession, stuck_after_seconds: int) -> int:
+    """Flag runs that have been RUNNING for too long as STUCK."""
+    cutoff = datetime.now(timezone.utc) - timedelta(seconds=stuck_after_seconds)
+    now = datetime.now(timezone.utc)
+    stmt = (
+        update(DealIngestionRun)
+        .where(
+            DealIngestionRun.status == RUNNING,
+            DealIngestionRun.started_at.is_not(None),
+            DealIngestionRun.started_at < cutoff,
+        )
+        .values(
+            status=STUCK,
+            finished_at=now,
+            error=f"Run exceeded {stuck_after_seconds}s without finishing; marked stuck",
+        )
+        .execution_options(synchronize_session=False)
+    )
+    result = await session.execute(stmt)
+    await session.commit()
+    return result.rowcount or 0
+
+
+async def retry_ingestion_run(session: AsyncSession, run_id: UUID) -> DealIngestionRun:
+    """Reset a FAILED/STUCK run back to PENDING so the poller re-processes it."""
+    run = await session.get(DealIngestionRun, run_id)
+    if run is None:
+        raise LookupError("Run not found")
+    if run.status not in RETRYABLE_STATUSES:
+        raise ValueError(f"Run status '{run.status}' cannot be retried")
+
+    run.status = PENDING
+    run.started_at = None
+    run.finished_at = None
+    run.error = None
+    run.results = None
+    run.sources_total = 0
+    run.sources_failed = 0
+    run.new_deals = 0
+    await session.commit()
+    await session.refresh(run)
+    logger.info("Re-queued ingestion run {} for retry", run_id)
+    return run
 
 
 async def finish_ingestion_run(
@@ -50,13 +159,14 @@ async def finish_ingestion_run(
     results = results or []
     failed = sum(1 for result in results if result.get("error"))
     if error:
-        status = "failed"
+        status = FAILED
     elif failed == 0:
-        status = "success"
+        status = SUCCESSFUL
     elif failed == len(results):
-        status = "failed"
+        status = FAILED
     else:
-        status = "partial"
+        # Some (but not all) sources failed; kept retryable.
+        status = PARTIAL
 
     run.status = status
     run.finished_at = datetime.now(timezone.utc)
@@ -68,40 +178,37 @@ async def finish_ingestion_run(
     await session.commit()
 
 
-async def run_deal_ingestion(
-    session: AsyncSession,
-    *,
-    trigger: str,
-    posts_limit: int,
-    source_id: UUID | None = None,
-    notify: bool = True,
+async def process_ingestion_run(
+    session: AsyncSession, run_id: UUID
 ) -> IngestionResponse:
-    await sync_deal_sources_from_config(session)
+    """Execute a claimed (RUNNING) run and record its outcome."""
+    run = await session.get(DealIngestionRun, run_id)
+    if run is None:
+        raise ValueError("Run not found")
 
-    if source_id is not None:
-        source = await session.get(DealSource, source_id)
-        if source is None:
-            raise ValueError("Source not found")
-        sources = [source]
-    else:
-        result = await session.execute(
-            select(DealSource)
-            .where(DealSource.is_active == True)  # noqa: E712
-            .order_by(DealSource.username.asc())
-        )
-        sources = list(result.scalars().all())
-
-    run_id = await start_ingestion_run(
-        session,
-        trigger=trigger,
-        posts_limit=posts_limit,
-        source_id=source_id,
-    )
+    posts_limit = run.posts_limit or settings.posts_per_creator
+    source_id = run.source_id
+    notify = run.notify
 
     results: list[IngestionResult] = []
     new_deals: list[Deal] = []
 
     try:
+        await sync_deal_sources_from_config(session)
+
+        if source_id is not None:
+            source = await session.get(DealSource, source_id)
+            if source is None:
+                raise ValueError("Source not found")
+            sources = [source]
+        else:
+            result = await session.execute(
+                select(DealSource)
+                .where(DealSource.is_active == True)  # noqa: E712
+                .order_by(DealSource.username.asc())
+            )
+            sources = list(result.scalars().all())
+
         for deal_source in sources:
             if deal_source.media_source != "instagram":
                 results.append(
@@ -147,7 +254,7 @@ async def run_deal_ingestion(
 
         await session.commit()
     except Exception as exc:
-        logger.exception("Deal ingestion run failed")
+        logger.exception("Deal ingestion run {} failed", run_id)
         await session.rollback()
         await finish_ingestion_run(
             session,
