@@ -1,8 +1,33 @@
 from datetime import datetime
+from enum import StrEnum
 
 from pydantic import BaseModel, Field
 
 from commons import settings
+
+
+class RetryIngestionStatus(StrEnum):
+    """Terminal run statuses that may be re-queued for another attempt."""
+
+    PARTIAL = "partial"
+    FAILED = "failed"
+    STUCK = "stuck"
+
+
+class IngestionStatus(StrEnum):
+    """Lifecycle status of a deal ingestion run.
+
+    The retryable members reuse :class:`RetryIngestionStatus` values so the two
+    enums stay in sync. Members are strings and can be used directly against
+    the DB ``status`` column.
+    """
+
+    PARTIAL = RetryIngestionStatus.PARTIAL.value
+    FAILED = RetryIngestionStatus.FAILED.value
+    STUCK = RetryIngestionStatus.STUCK.value
+    PENDING = "pending"
+    RUNNING = "running"
+    SUCCESSFUL = "successful"
 
 
 class IngestionRequest(BaseModel):
