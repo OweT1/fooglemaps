@@ -24,10 +24,12 @@ from telepromos.routers import (
     refresh_router,
     telegram_router,
 )
-from telepromos.services import run_deal_ingestion
+from telepromos.services import enqueue_ingestion_run
+from telepromos.worker import get_ingestion_health, ingestion_poller_loop
 
 posts_per_creator = settings.posts_per_creator
 _scheduler_task = None
+_poller_task = None
 
 
 def _cron_matches(expr: str, dt: datetime) -> bool:
@@ -96,9 +98,14 @@ async def sync_telegram_bot() -> None:
 
 
 async def deals_ingestion_loop() -> None:
+    """Enqueue a scheduled ingestion run whenever the cron fires.
+
+    The poller (see ``telepromos.worker``) is responsible for actually
+    processing the queued run, so a restarting/down request can't kill it.
+    """
     cron = settings.ingest_cron
     tz_name = settings.ingest_timezone
-    logger.info("TelePromos deals ingestion scheduler started (cron='{}' tz={})", cron, tz_name)
+    logger.info("TelePromos deals ingestion cron started (cron='{}' tz={})", cron, tz_name)
     while True:
         try:
             wait_seconds = _seconds_until_next_cron(cron, tz_name)
@@ -108,17 +115,13 @@ async def deals_ingestion_loop() -> None:
 
             factory = await get_session_factory()
             async with factory() as session:
-                result = await run_deal_ingestion(
+                run = await enqueue_ingestion_run(
                     session,
                     trigger="scheduled",
                     posts_limit=posts_per_creator,
                     notify=True,
                 )
-                logger.info(
-                    "Scheduled deal ingestion finished: {} new deal(s), {} source(s)",
-                    result.total_new_deals,
-                    len(result.sources),
-                )
+                logger.info("Scheduled deal ingestion queued as run {}", run.id)
         except asyncio.CancelledError:
             raise
         except Exception as e:
@@ -128,19 +131,21 @@ async def deals_ingestion_loop() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global _scheduler_task
+    global _scheduler_task, _poller_task
     logger.info("Starting up TelePromos server")
     await get_session_factory()
     _scheduler_task = asyncio.create_task(deals_ingestion_loop())
+    _poller_task = asyncio.create_task(ingestion_poller_loop())
     await sync_telegram_bot()
     yield
     logger.info("Shutting down TelePromos server")
-    if _scheduler_task and not _scheduler_task.done():
-        _scheduler_task.cancel()
-        try:
-            await _scheduler_task
-        except asyncio.CancelledError:
-            pass
+    for task in (_scheduler_task, _poller_task):
+        if task and not task.done():
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
     await close_instagram_client()
     await close_session_factory()
 
@@ -216,7 +221,7 @@ async def app_config():
 @app.get("/health")
 async def health():
     logger.debug("TelePromos health check requested")
-    return {"status": "ok"}
+    return {"status": "ok", "ingestion": get_ingestion_health()}
 
 
 if _serve_api_docs and settings.telepromos_serve_frontend:

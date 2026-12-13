@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     poll_interval_minutes: int = 30
     ingest_cron: str = "30 8,13,18 * * *"
     ingest_timezone: str = "Asia/Singapore"
+    ingestion_poll_interval_seconds: int = 30
+    ingestion_stuck_after_seconds: int = 300
     posts_per_creator: int = 10
     instagram_creators: str = ""
     cors_origin: str = "http://localhost:5173"
