@@ -38,6 +38,7 @@ function AboutIcon() {
 const TABS = [
   { to: "/deals", label: "Deals", Icon: ListIcon, end: true },
   { to: "/map", label: "Map", Icon: MapIcon, end: false },
+  { to: "/bookmarks", label: "Bookmarks", Icon: BookmarkIcon, end: false },
   { to: "/me", label: "Me", Icon: MeIcon, end: false },
   { to: "/about", label: "About", Icon: AboutIcon, end: false },
 ];
