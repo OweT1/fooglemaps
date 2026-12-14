@@ -23,6 +23,7 @@ from .ingestion import (
     IngestionStatus,
     RetryIngestionStatus,
 )
+from .bookmark import BookmarkState
 from .notifications import UpdateNotifications
 
 __all__ = [
@@ -47,5 +48,6 @@ __all__ = [
     "IngestionRunRow",
     "IngestionStatus",
     "RetryIngestionStatus",
+    "BookmarkState",
     "UpdateNotifications",
 ]
