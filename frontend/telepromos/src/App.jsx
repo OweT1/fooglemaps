@@ -6,6 +6,7 @@ import { BookmarksProvider } from "./context/BookmarksContext";
 import Layout from "./components/Layout";
 import DealsPage from "./pages/DealsPage";
 import MapPage from "./pages/MapPage";
+import BookmarksPage from "./pages/BookmarksPage";
 import DealDetailPage from "./pages/DealDetailPage";
 import MePage from "./pages/MePage";
 import AboutPage from "./pages/AboutPage";
@@ -29,6 +30,7 @@ export default function App() {
                 <Route path="/deals" element={<DealsPage />} />
                 <Route path="/deal/:id" element={<DealDetailPage />} />
                 <Route path="/map" element={<MapPage />} />
+                <Route path="/bookmarks" element={<BookmarksPage />} />
                 <Route path="/me" element={<MePage />} />
                 <Route
                   path="/admin/deals"
