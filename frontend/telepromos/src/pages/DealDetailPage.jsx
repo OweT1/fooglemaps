@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { apiFetch, isDevMode } from "../api";
 import DealBadge from "../components/DealBadge";
+import BookmarkButton from "../components/BookmarkButton";
 import CenteredMessage from "../components/CenteredMessage";
 import { useDeals } from "../context/DealsContext";
 import { dealDuration, dealStatus, startsIn } from "../utils/deal";
@@ -85,6 +86,7 @@ export default function DealDetailPage() {
             <p className="text-xs text-content-muted">{deal.address}</p>
           ) : null}
         </div>
+        <BookmarkButton deal={deal} className="mt-0.5 shrink-0" />
       </div>
 
       <div className="mt-4 flex flex-col gap-2">

@@ -78,6 +78,16 @@ export function discountBadge(deal) {
   return null;
 }
 
+export function parseDeals(collection) {
+  return (collection?.features ?? [])
+    .map((feature) => ({
+      ...feature.properties,
+      lat: feature.geometry?.coordinates?.[1] ?? null,
+      lng: feature.geometry?.coordinates?.[0] ?? null,
+    }))
+    .filter((deal) => deal.id);
+}
+
 function time(value, fallback) {
   return value ? new Date(value).getTime() : fallback;
 }

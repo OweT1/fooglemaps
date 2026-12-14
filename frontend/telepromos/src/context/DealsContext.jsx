@@ -1,18 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { apiFetch, isDevMode } from "../api";
 import { FIXTURES, getFixtureDeal } from "../data/deals";
+import { parseDeals } from "../utils/deal";
 
 const DealsContext = createContext(null);
-
-function parseDeals(collection) {
-  return (collection?.features ?? [])
-    .map((feature) => ({
-      ...feature.properties,
-      lat: feature.geometry?.coordinates?.[1] ?? null,
-      lng: feature.geometry?.coordinates?.[0] ?? null,
-    }))
-    .filter((deal) => deal.id);
-}
 
 export function DealsProvider({ children }) {
   const [deals, setDeals] = useState([]);
