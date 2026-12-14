@@ -5,7 +5,9 @@ import MarkerClusterGroupDefault from "react-leaflet-cluster";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { useDeals } from "../context/DealsContext";
+import { useBookmarks } from "../context/BookmarksContext";
 import CenteredMessage from "../components/CenteredMessage";
+import BookmarkButton from "../components/BookmarkButton";
 import DealCard from "../components/DealCard";
 import {
   DEAL_CATEGORIES,
@@ -50,7 +52,7 @@ function statusMeta(deal) {
   };
 }
 
-function markerIcon(deal, selected) {
+function markerIcon(deal, selected, bookmarked) {
   const category = categoryMeta(deal);
   const status = dealStatus(deal);
   const color = `var(${category.color})`;
@@ -61,6 +63,7 @@ function markerIcon(deal, selected) {
     className: "deal-marker",
     html: `<div class="deal-pin${upcoming ? " is-upcoming" : ""}${selected ? " is-selected" : ""}" style="--pin-color:${color};--pin-size:${size}px;--pin-icon:${iconSize}px">
       <span class="deal-pin-icon">${category.icon}</span>
+      ${bookmarked ? '<span class="deal-pin-bookmark"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v16.5l-7-4-7 4V4a1 1 0 0 1 1-1Z"/></svg></span>' : ""}
       ${upcoming ? '<span class="deal-pin-dot"></span>' : ""}
     </div>`,
     iconSize: [size, size + 10],
@@ -128,7 +131,7 @@ function MapController({ selected, fitToken, bounds }) {
     } else {
       map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
     }
-  }, [fitToken]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [fitToken]); // eslint-disable-line
   return null;
 }
 
@@ -152,12 +155,16 @@ function PreviewSheet({ deal, onClose }) {
         await navigator.share({ title: deal.title, text, url: shareUrl });
         return;
       }
-    } catch (_) {}
+    } catch {
+      setCopied(false);
+    }
     try {
       await navigator.clipboard.writeText(shareUrl);
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
-    } catch (_) {}
+    } catch {
+      setCopied(false);
+    }
   }
 
   return (
@@ -251,6 +258,11 @@ function PreviewSheet({ deal, onClose }) {
         >
           {copied ? "Copied" : "Share"}
         </button>
+        <BookmarkButton
+          deal={deal}
+          size={16}
+          className="border border-border p-2"
+        />
       </div>
       {deal.source_post_url ? (
         <a
@@ -308,8 +320,10 @@ function NoLocationSheet({ deals, onClose }) {
 
 export default function MapPage() {
   const { deals, loading } = useDeals();
+  const { ids } = useBookmarks();
   const [searchParams, setSearchParams] = useSearchParams();
   const [filter, setFilter] = useState("all"); // all | active | upcoming
+  const [bookmarkedOnly, setBookmarkedOnly] = useState(false);
   const [selectedCategories, setSelectedCategories] = useState(
     () => new Set(DEAL_CATEGORIES.map((c) => c.key)),
   );
@@ -326,9 +340,10 @@ export default function MapPage() {
         if (status === "expired") return false;
         if (filter !== "all" && status !== filter) return false;
         if (!selectedCategories.has(deal.category || "others")) return false;
+        if (bookmarkedOnly && !ids.has(String(deal.id))) return false;
         return true;
       }),
-    [deals, filter, selectedCategories],
+    [deals, filter, selectedCategories, bookmarkedOnly, ids],
   );
 
   const noLocationDeals = useMemo(
@@ -340,9 +355,10 @@ export default function MapPage() {
         if (status === "expired") return false;
         if (filter !== "all" && status !== filter) return false;
         if (!selectedCategories.has(deal.category || "others")) return false;
+        if (bookmarkedOnly && !ids.has(String(deal.id))) return false;
         return true;
       }),
-    [deals, filter, selectedCategories],
+    [deals, filter, selectedCategories, bookmarkedOnly, ids],
   );
 
   const selectedId = searchParams.get("deal");
@@ -362,9 +378,13 @@ export default function MapPage() {
     () =>
       visibleDeals.map((deal) => ({
         ...deal,
-        icon: markerIcon(deal, String(deal.id) === String(selectedId)),
+        icon: markerIcon(
+          deal,
+          String(deal.id) === String(selectedId),
+          ids.has(String(deal.id)),
+        ),
       })),
-    [visibleDeals, selectedId],
+    [visibleDeals, selectedId, ids],
   );
   const bounds = useMemo(
     () => visibleDeals.map((d) => [d.lat, d.lng]),
@@ -490,6 +510,14 @@ export default function MapPage() {
                     ))}
                   </div>
                   <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      className={`sort-button ${bookmarkedOnly ? "active" : ""}`}
+                      aria-pressed={bookmarkedOnly}
+                      onClick={() => setBookmarkedOnly((v) => !v)}
+                    >
+                      Bookmarked
+                    </button>
                     <button
                       type="button"
                       className="text-[11px] font-semibold text-primary"
