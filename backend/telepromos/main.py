@@ -17,6 +17,7 @@ from commons.logger import logger
 from telepromos.bot import get_bot
 from telepromos.routers import (
     admin_router,
+    bookmarks_router,
     deals_admin_router,
     deals_router,
     ingestion_admin_router,
@@ -202,6 +203,7 @@ app.include_router(deals_router, prefix="/api/deals")
 app.include_router(deals_admin_router)
 app.include_router(ingestion_admin_router)
 app.include_router(me_router)
+app.include_router(bookmarks_router)
 app.include_router(refresh_router, prefix="/api/refresh")
 app.include_router(admin_router)
 app.include_router(telegram_router)
