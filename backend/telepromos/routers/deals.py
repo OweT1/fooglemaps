@@ -1,27 +1,21 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from geoalchemy2 import Geometry, functions as geo_func
-from sqlalchemy import cast, or_, select
+from geoalchemy2 import functions as geo_func
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from commons.db import get_db_session
 from commons.logger import logger
 from telepromos.models import Deal, DealPost, DealSource
-from telepromos.schemas import (
-    DealDetail,
-    DealSourceCredit,
-    GeoJSONFeature,
-    GeoJSONFeatureCollection,
-    GeoJSONGeometry,
+from telepromos.schemas import DealDetail, DealSourceCredit, GeoJSONFeatureCollection
+from telepromos.services.deal_geo import (
+    DEAL_FEATURE_COLUMNS,
+    DEAL_GEOMETRY,
+    deal_feature_from_row,
 )
 
 router = APIRouter(tags=["deals"])
-
-_geom_as_geometry = cast(
-    Deal.geom,
-    Geometry(geometry_type="POINT", srid=4326, spatial_index=False),
-)
 
 
 @router.get("", response_model=GeoJSONFeatureCollection)
@@ -40,20 +34,7 @@ async def list_deals(
         offset,
     )
 
-    stmt = select(
-        Deal.id,
-        Deal.title,
-        Deal.venue_name,
-        Deal.category,
-        Deal.address,
-        geo_func.ST_Y(_geom_as_geometry).label("lat"),
-        geo_func.ST_X(_geom_as_geometry).label("lng"),
-        Deal.discount_text,
-        Deal.pct_off,
-        Deal.valid_from,
-        Deal.valid_until,
-        Deal.source_post_id,
-    )
+    stmt = select(*DEAL_FEATURE_COLUMNS)
 
     if active_only:
         from datetime import datetime, timezone
@@ -89,31 +70,7 @@ async def list_deals(
     result = await session.execute(stmt)
     rows = result.all()
 
-    features = []
-    for row in rows:
-        geometry = (
-            GeoJSONGeometry(coordinates=[float(row.lng), float(row.lat)])
-            if row.lat is not None and row.lng is not None
-            else None
-        )
-        features.append(
-            GeoJSONFeature(
-                geometry=geometry,
-                properties={
-                    "id": str(row.id),
-                    "title": row.title,
-                    "venue_name": row.venue_name,
-                    "category": row.category or "others",
-                    "address": row.address,
-                    "discount_text": row.discount_text,
-                    "pct_off": row.pct_off,
-                    "valid_from": row.valid_from.isoformat() if row.valid_from else None,
-                    "valid_until": row.valid_until.isoformat() if row.valid_until else None,
-                    "source_post_id": str(row.source_post_id) if row.source_post_id else None,
-                },
-            )
-        )
-
+    features = [deal_feature_from_row(row) for row in rows]
     return GeoJSONFeatureCollection(features=features)
 
 
@@ -150,8 +107,8 @@ async def get_deal(deal_id: str, session: AsyncSession = Depends(get_db_session)
     if deal.geom:
         coord_result = await session.execute(
             select(
-                geo_func.ST_Y(_geom_as_geometry).label("lat"),
-                geo_func.ST_X(_geom_as_geometry).label("lng"),
+                geo_func.ST_Y(DEAL_GEOMETRY).label("lat"),
+                geo_func.ST_X(DEAL_GEOMETRY).label("lng"),
             ).where(Deal.id == deal.id)
         )
         coord_row = coord_result.one()
