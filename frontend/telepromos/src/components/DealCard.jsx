@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import BookmarkButton from "./BookmarkButton";
 import DealBadge from "./DealBadge";
 import { categoryMeta, dealStatus, endsIn, startsIn } from "../utils/deal";
 
@@ -50,7 +51,8 @@ export default function DealCard({ deal }) {
           <p className="mt-1 truncate text-[11px] text-content-muted">{deal.address}</p>
         ) : null}
       </div>
-      <div className="flex shrink-0 flex-col items-end gap-1">
+      <div className="flex shrink-0 flex-col items-end gap-1.5">
+        <BookmarkButton deal={deal} stopPropagation />
         <span
           className="status-pill"
           style={{
