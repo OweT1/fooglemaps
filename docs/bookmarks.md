@@ -60,11 +60,11 @@ of its source post. Deleting a deal cascades its bookmarks.
 New join table `deal_bookmarks` (migration `0011_deal_bookmarks.py`,
 `down_revision = "0010"`):
 
-| Column | Type | Notes |
-| --- | --- | --- |
-| `telegram_user_id` | uuid → `telegram_users.id` | `ON DELETE CASCADE` |
-| `deal_id` | uuid → `deals.id` | `ON DELETE CASCADE` |
-| `created_at` | timestamptz | `server_default now()` |
+| Column             | Type                       | Notes                  |
+| ------------------ | -------------------------- | ---------------------- |
+| `telegram_user_id` | uuid → `telegram_users.id` | `ON DELETE CASCADE`    |
+| `deal_id`          | uuid → `deals.id`          | `ON DELETE CASCADE`    |
+| `created_at`       | timestamptz                | `server_default now()` |
 
 - Composite primary key `(telegram_user_id, deal_id)` makes bookmarks idempotent
   and prevents duplicates.
@@ -82,11 +82,11 @@ New router `backend/telepromos/routers/bookmarks.py` with
 `telepromos/routers/__init__.py` and included in `telepromos/main.py` (prefix is
 baked in, like `me_router`).
 
-| Method & path | Purpose | Result |
-| --- | --- | --- |
-| `GET /api/me/bookmarks` | List the current user's saved deals | `200` + `GeoJSONFeatureCollection`, newest bookmark first |
-| `PUT /api/me/bookmarks/{deal_id}` | Save a deal (idempotent) | `200` + `{deal_id, bookmarked: true}`; `404` if the deal does not exist |
-| `DELETE /api/me/bookmarks/{deal_id}` | Remove a bookmark (idempotent) | `204` |
+| Method & path                        | Purpose                             | Result                                                                  |
+| ------------------------------------ | ----------------------------------- | ----------------------------------------------------------------------- |
+| `GET /api/me/bookmarks`              | List the current user's saved deals | `200` + `GeoJSONFeatureCollection`, newest bookmark first               |
+| `PUT /api/me/bookmarks/{deal_id}`    | Save a deal (idempotent)            | `200` + `{deal_id, bookmarked: true}`; `404` if the deal does not exist |
+| `DELETE /api/me/bookmarks/{deal_id}` | Remove a bookmark (idempotent)      | `204`                                                                   |
 
 `GET` returns the same GeoJSON property shape as `GET /api/deals`, plus a
 `bookmarked_at` timestamp, so the frontend can reuse its existing `parseDeals`
@@ -96,7 +96,7 @@ flattening and `DealCard` rendering.
 
 `routers/deals.py` currently builds GeoJSON features inline. Extract the
 coordinate columns and feature builder into
-`telepromos/services/deal_geo.py`:
+`telepromos/services/deals_geo.py`:
 
 - geometry cast (`ST_Y`/`ST_X` columns),
 - `deal_feature_from_row(row)`,
