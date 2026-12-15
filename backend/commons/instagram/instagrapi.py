@@ -225,6 +225,38 @@ class InstagrapiClient(InstagramClient):
             for m in all_media[:posts_limit]
         ]
 
+    async def fetch_post(self, shortcode: str) -> dict:
+        await self._ensure_session()
+
+        async def _fetch():
+            media_pk = await self._call("media_pk_from_code", shortcode)
+            media = await self._call("media_info", media_pk)
+            return self._parse_media_item(media)
+
+        try:
+            parsed = await _fetch()
+        except _SESSION_EXPIRED:
+            logger.warning("Instagram session expired during fetch_post, re-authenticating")
+            async with self._lock:
+                await asyncio.to_thread(self._login, True)
+            parsed = await _fetch()
+
+        if not parsed:
+            raise ValueError(f"Could not fetch Instagram post {shortcode}")
+        return {
+            "shortcode": parsed.shortcode,
+            "caption": parsed.caption,
+            "image_url": parsed.image_url,
+            "post_url": parsed.post_url,
+            "taken_at": parsed.taken_at,
+            "media_type": parsed.media_type,
+            "raw_json": parsed.raw_json,
+            "location_name": parsed.location_name,
+            "lat": parsed.lat,
+            "lng": parsed.lng,
+            "location_external_id": parsed.location_external_id,
+        }
+
     def _parse_media_item(self, media) -> Optional[InstagramMedia]:
         try:
             shortcode = getattr(media, "code", None) or getattr(media, "shortcode", None)

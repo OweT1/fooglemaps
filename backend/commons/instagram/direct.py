@@ -250,6 +250,29 @@ class DirectInstagramClient(InstagramClient):
             for m in all_media[:posts_limit]
         ]
 
+    async def fetch_post(self, shortcode: str) -> dict:
+        await self._ensure_session()
+        body = await self._api_request("GET", f"/media/{shortcode}/info/")
+        items = body.get("items") or []
+        if not items:
+            raise ValueError(f"Could not fetch Instagram post {shortcode}")
+        parsed = self._parse_media_item(items[0])
+        if not parsed:
+            raise ValueError(f"Could not parse Instagram post {shortcode}")
+        return {
+            "shortcode": parsed.shortcode,
+            "caption": parsed.caption,
+            "image_url": parsed.image_url,
+            "post_url": parsed.post_url,
+            "taken_at": parsed.taken_at,
+            "media_type": parsed.media_type,
+            "raw_json": parsed.raw_json,
+            "location_name": parsed.location_name,
+            "lat": parsed.lat,
+            "lng": parsed.lng,
+            "location_external_id": parsed.location_external_id,
+        }
+
     def _parse_media_item(self, item: dict) -> Optional[InstagramMedia]:
         try:
             shortcode = item.get("shortcode") or item.get("code")

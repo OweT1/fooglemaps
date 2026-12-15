@@ -2,7 +2,7 @@ import asyncio
 import json
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from commons.llm import (
     get_async_openrouter_client,
@@ -17,6 +17,9 @@ Return ONLY valid JSON with these fields:
 - "venue_name": the venue or brand where the deal is available (required if the caption advertises a deal)
 - "category": exactly one of "food", "skincare", "others", "new_openings"
 - "address": any location descriptor (street, mall, neighbourhood, area) mentioned
+- "locations": array of outlet/location objects when the caption names specific outlets/branches. Each object: {"venue_name": string|null, "address": string|null}. Use [] when not specified.
+- "applies_to_all_outlets": true only when the deal clearly applies to all outlets/branches islandwide (e.g. "all outlets", "all stores islandwide", "available at all Shake Shack outlets"), otherwise false
+- "outlet_search_query": when applies_to_all_outlets is true, a concise Google Maps place-search query to find outlets in Singapore (e.g. "Shake Shack Singapore"), otherwise null
 - "discount_text": the discount as written in the caption (e.g. "Buy 1 Get 1 Free")
 - "pct_off": integer 0-100 for a straight percentage discount if stated, otherwise null (BOGO and other non-percentage offers must be null)
 - "valid_from": deal start date in ISO-8601 (YYYY-MM-DD) if stated, otherwise null
@@ -29,6 +32,8 @@ Rules:
 - Use "new_openings" when the caption announces a newly opened venue or grand opening, even if it is a food or skincare venue.
 - Otherwise use "food" for eateries, cafes, restaurants, hawker stalls and edible products, "skincare" for beauty/skincare/cosmetics products, and "others" for everything else.
 - Prefer explicit dates stating the deal's validity; for "while stocks last" or no end date stated, keep valid_until null.
+- If multiple specific outlets are listed, include each in locations and keep venue_name as the brand name.
+- Do NOT guess outlet addresses. Only include addresses/locations explicitly stated.
 
 Caption: {caption}"""
 
@@ -45,11 +50,19 @@ BACKOFF_BASE_SECONDS = 2.0
 BACKOFF_MAX_SECONDS = 16.0
 
 
+class ExtractedLocation(BaseModel):
+    venue_name: str | None = None
+    address: str | None = None
+
+
 class ExtractedDeal(BaseModel):
     title: str | None = None
     venue_name: str | None = None
     category: str | None = None
     address: str | None = None
+    locations: list[ExtractedLocation] = Field(default_factory=list)
+    applies_to_all_outlets: bool = False
+    outlet_search_query: str | None = None
     discount_text: str | None = None
     pct_off: int | None = None
     valid_from: datetime | None = None
@@ -161,7 +174,7 @@ def _clamp(data: dict) -> None:
         data["category"] = value if value in DEAL_CATEGORIES else "others"
     else:
         data["category"] = "others"
-    for key in ("title", "venue_name", "discount_text"):
+    for key in ("title", "venue_name", "discount_text", "outlet_search_query"):
         value = data.get(key)
         if isinstance(value, str) and len(value) > 500:
             data[key] = value[:500]
@@ -171,3 +184,26 @@ def _clamp(data: dict) -> None:
             data["pct_off"] = max(0, min(100, int(pct_off)))
         except (TypeError, ValueError):
             data["pct_off"] = None
+    locations = data.get("locations")
+    cleaned: list[dict] = []
+    if isinstance(locations, list):
+        for item in locations[:20]:
+            if not isinstance(item, dict):
+                continue
+            venue = item.get("venue_name")
+            address = item.get("address")
+            if isinstance(venue, str):
+                venue = venue.strip()[:500] or None
+            else:
+                venue = None
+            if isinstance(address, str):
+                address = address.strip() or None
+            else:
+                address = None
+            if venue or address:
+                cleaned.append({"venue_name": venue, "address": address})
+    data["locations"] = cleaned
+    data["applies_to_all_outlets"] = bool(data.get("applies_to_all_outlets"))
+    if not data["applies_to_all_outlets"]:
+        # keep query only when explicitly applicable; avoids accidental fan-out
+        data["outlet_search_query"] = data.get("outlet_search_query")
