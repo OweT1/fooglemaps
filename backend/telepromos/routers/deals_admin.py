@@ -231,6 +231,8 @@ async def reingest_deal(
     if not post:
         raise HTTPException(status_code=404, detail="Source post not found")
 
+    shortcode = post.shortcode
+    post_id = str(post.id)
     try:
         created = await reingest_deal_post(post, session)
         await session.commit()
@@ -239,13 +241,13 @@ async def reingest_deal(
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         await session.rollback()
-        logger.exception("Re-ingest failed for deal {} post {}", deal_id, post.shortcode)
-        raise HTTPException(status_code=500, detail=f"Re-ingest failed: {e}")
+        logger.exception("Re-ingest failed for deal {} post {}", deal_id, shortcode)
+        raise HTTPException(status_code=500, detail=f"Re-ingest failed: {e!r}")
 
     return {
         "ok": True,
-        "source_post_id": str(post.id),
-        "shortcode": post.shortcode,
+        "source_post_id": post_id,
+        "shortcode": shortcode,
         "deleted_and_recreated": True,
         "new_deal_count": len(created),
         "new_deal_ids": [str(d.id) for d in created],
