@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from commons import settings
-from commons.geocoder import geocode_location
+from commons.geocoder import _is_suspicious_centroid, geocode_location, search_places
 from commons.instagram import get_instagram_client
 from commons.logger import logger
 from telepromos.models import Deal, DealPost, DealSource
@@ -42,6 +42,206 @@ async def sync_deal_sources_from_config(session: AsyncSession) -> None:
             logger.info("De-activated deal source (removed from config): {}", username)
 
     await session.commit()
+
+
+def _is_generic_sg_location(address: str | None) -> bool:
+    if not address:
+        return False
+    value = address.strip().lower().rstrip(".")
+    if value in {"singapore", "sg", "singapore, singapore"}:
+        return True
+    generic_markers = (
+        "islandwide",
+        "island wide",
+        "multiple locations",
+        "various locations",
+        "nationwide",
+        "all participating",
+    )
+    if any(marker in value for marker in generic_markers):
+        return True
+    # "All outlets/stores/locations/branches ..." (possibly with brand words between)
+    if "all " in value and any(
+        token in value for token in ("outlet", "store", "location", "branch")
+    ):
+        return True
+    return False
+
+
+def _build_geom(lat: float | None, lng: float | None):
+    if lat is None or lng is None:
+        return None
+    return WKTElement(f"POINT({lng} {lat})", srid=4326)
+
+
+def _make_deal(*, title: str, venue_name: str, deal_data: dict, address: str | None, lat, lng, source_post_id):
+    return Deal(
+        title=title[:500],
+        description=deal_data.get("description"),
+        venue_name=venue_name[:500],
+        category=deal_data.get("category") or "others",
+        address=address,
+        geom=_build_geom(lat, lng),
+        discount_text=deal_data.get("discount_text"),
+        pct_off=deal_data.get("pct_off"),
+        valid_from=deal_data.get("valid_from"),
+        valid_until=deal_data.get("valid_until"),
+        terms=deal_data.get("terms"),
+        source_post_id=source_post_id,
+    )
+
+
+async def _create_deals_for_post(
+    session: AsyncSession,
+    *,
+    db_post: DealPost,
+    deal_data: dict,
+    venue_name: str,
+    title: str,
+    post_lat,
+    post_lng,
+) -> list[Deal]:
+    outlets = await _resolve_outlet_locations(
+        deal_data,
+        venue_name=venue_name,
+        post_lat=post_lat,
+        post_lng=post_lng,
+    )
+    created: list[Deal] = []
+    for outlet in outlets:
+        deal = _make_deal(
+            title=title,
+            venue_name=outlet["venue_name"] or venue_name,
+            deal_data=deal_data,
+            address=outlet.get("address") or deal_data.get("address"),
+            lat=outlet.get("lat"),
+            lng=outlet.get("lng"),
+            source_post_id=db_post.id,
+        )
+        session.add(deal)
+        created.append(deal)
+    return created
+
+
+async def reingest_deal_post(post: DealPost, session: AsyncSession) -> list[Deal]:
+    """Re-fetch and re-extract a single Instagram post, replacing its deals."""
+    source = post.source
+    if source is None:
+        source = await session.get(DealSource, post.source_id)
+    if source is None:
+        raise ValueError("Deal source not found for post")
+    if source.media_source != "instagram":
+        raise ValueError(f"Unsupported media source: {source.media_source}")
+
+    client = await get_instagram_client()
+    data = await client.fetch_post(post.shortcode)
+
+    post.caption = data.get("caption")
+    post.raw_json = data.get("raw_json")
+    post.taken_at = data.get("taken_at")
+
+    existing_deals = (
+        await session.execute(select(Deal).where(Deal.source_post_id == post.id))
+    ).scalars().all()
+    for deal in existing_deals:
+        await session.delete(deal)
+    await session.flush()
+
+    deal_data = {}
+    if data.get("caption"):
+        deal_data = await extract_deal_from_caption(data["caption"])
+
+    venue_name = deal_data.get("venue_name") or data.get("location_name")
+    if not venue_name:
+        logger.warning("No venue extracted for reingested post {}, no deals created", post.shortcode)
+        return []
+
+    title = (deal_data.get("title") or venue_name)[:500]
+    created = await _create_deals_for_post(
+        session,
+        db_post=post,
+        deal_data=deal_data,
+        venue_name=venue_name,
+        title=title,
+        post_lat=data.get("lat"),
+        post_lng=data.get("lng"),
+    )
+    if not created:
+        logger.warning("No resolvable location for reingested post {}, no deals created", post.shortcode)
+    return created
+
+
+async def _resolve_outlet_locations(deal_data: dict, venue_name: str, post_lat, post_lng):
+    """Return a list of concrete outlet dicts (venue_name,address,lat,lng).
+
+    Priority:
+    1) explicit locations extracted by LLM (geocode each)
+    2) all-outlets deal -> Places search
+    3) fallback single location (post coords / geocode venue)
+    """
+    explicit = [
+        loc for loc in (deal_data.get("locations") or [])
+        if isinstance(loc, dict) and (loc.get("venue_name") or loc.get("address"))
+    ]
+    if explicit:
+        outlets = []
+        for loc in explicit:
+            loc_venue = (loc.get("venue_name") or venue_name or "").strip() or venue_name
+            loc_address = (loc.get("address") or "").strip() or None
+            lat, lng, geocoded_address = await geocode_location(
+                f"{loc_venue}, {loc_address or 'Singapore'}"
+            )
+            outlets.append(
+                {
+                    "venue_name": loc_venue,
+                    "address": loc_address or geocoded_address,
+                    "lat": lat,
+                    "lng": lng,
+                }
+            )
+        return outlets
+
+    is_all_outlets = bool(deal_data.get("applies_to_all_outlets"))
+    generic_address = _is_generic_sg_location(deal_data.get("address"))
+    # Use Places search only for explicit all-outlets signals, or when the only
+    # location is a generic "Singapore" address (common for islandwide promos).
+    # Avoid guessing from coordinates alone.
+    if is_all_outlets or generic_address:
+        query = (deal_data.get("outlet_search_query") or venue_name or "").strip()
+        if query:
+            places = await search_places(f"{query} Singapore", limit=20)
+            if places:
+                return [
+                    {
+                        "venue_name": place["name"] or venue_name,
+                        "address": place.get("address"),
+                        "lat": place.get("lat"),
+                        "lng": place.get("lng"),
+                    }
+                    for place in places
+                ]
+        if is_all_outlets:
+            logger.warning(
+                "All-outlets deal for '{}' but place search returned no results; falling back to single location",
+                venue_name,
+            )
+
+    # Fallback: single location from post coords or geocode
+    lat, lng = post_lat, post_lng
+    address = deal_data.get("address")
+    if lat is None or lng is None:
+        lat, lng, geocoded_address = await geocode_location(f"{venue_name}, Singapore")
+        if not address:
+            address = geocoded_address
+    # Avoid storing the meaningless country-centroid for a generic address
+    if _is_generic_sg_location(address) and _is_suspicious_centroid(lat, lng):
+        logger.warning(
+            "Skipping generic centroid location for '{}' (address='{}')",
+            venue_name,
+            address,
+        )
+        return []
+    return [{"venue_name": venue_name, "address": address, "lat": lat, "lng": lng}]
 
 
 async def ingest_source_posts(source: DealSource, session: AsyncSession, posts_limit: int = 10) -> list[Deal]:
@@ -82,36 +282,26 @@ async def ingest_source_posts(source: DealSource, session: AsyncSession, posts_l
             continue
 
         title = (deal_data.get("title") or venue_name)[:500]
-        address = deal_data.get("address")
-
-        lat, lng = data.get("lat"), data.get("lng")
-        if lat is None or lng is None:
-            if venue_name:
-                lat, lng, geocoded_address = await geocode_location(f"{venue_name}, Singapore")
-                if not address:
-                    address = geocoded_address
-
-        geom = None
-        if lat is not None and lng is not None:
-            geom = WKTElement(f"POINT({lng} {lat})", srid=4326)
-
-        deal = Deal(
+        created = await _create_deals_for_post(
+            session,
+            db_post=db_post,
+            deal_data=deal_data,
+            venue_name=venue_name,
             title=title,
-            description=deal_data.get("description"),
-            venue_name=venue_name[:500],
-            category=deal_data.get("category") or "others",
-            address=address,
-            geom=geom,
-            discount_text=deal_data.get("discount_text"),
-            pct_off=deal_data.get("pct_off"),
-            valid_from=deal_data.get("valid_from"),
-            valid_until=deal_data.get("valid_until"),
-            terms=deal_data.get("terms"),
-            source_post_id=db_post.id,
+            post_lat=data.get("lat"),
+            post_lng=data.get("lng"),
         )
-        session.add(deal)
-        new_deals.append(deal)
-        logger.debug("Ingested deal for post {} by {}: venue={}", shortcode, username, venue_name)
+        if not created:
+            logger.debug("No resolvable location for post {}, skipping deal", shortcode)
+            continue
+        new_deals.extend(created)
+        logger.debug(
+            "Ingested {} deal row(s) for post {} by {}: venue={}",
+            len(created),
+            shortcode,
+            username,
+            venue_name,
+        )
 
     source.last_checked_at = datetime.now(timezone.utc)
     logger.info("Finished deal ingestion for {}: {} new deals", username, len(new_deals))

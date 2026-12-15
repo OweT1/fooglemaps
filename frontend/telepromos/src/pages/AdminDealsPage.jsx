@@ -66,6 +66,8 @@ export default function AdminDealsPage() {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
   const [reloadKey, setReloadKey] = useState(0);
+  const [reingestingId, setReingestingId] = useState(null);
+  const [notice, setNotice] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -88,6 +90,22 @@ export default function AdminDealsPage() {
       cancelled = true;
     };
   }, [reloadKey]);
+
+  async function handleReingest(deal) {
+    if (!deal.source_post_id) return;
+    if (!window.confirm(`Re-ingest this post and replace all deals from it? This will overwrite deal data for "${deal.venue_name}".`)) return;
+    setReingestingId(deal.id);
+    setNotice(null);
+    try {
+      const res = await apiFetch(`/admin/deals/${deal.id}/reingest`, { method: "POST" });
+      setNotice(`Re-ingested ${deal.venue_name}: replaced with ${res.new_deal_count} deal row(s).`);
+      setReloadKey((key) => key + 1);
+    } catch (e) {
+      setNotice(`Re-ingest failed: ${e.message}`);
+    } finally {
+      setReingestingId(null);
+    }
+  }
 
   const filteredDeals = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -164,16 +182,20 @@ export default function AdminDealsPage() {
       <p className="mt-4 text-xs text-content-muted">
         {filteredDeals.length} of {deals.length} deals
       </p>
+      {notice ? (
+        <p className="mt-2 rounded-md border border-border bg-surface px-3 py-2 text-xs text-content-secondary">
+          {notice}
+        </p>
+      ) : null}
 
       {filteredDeals.length === 0 ? (
         <CenteredMessage text="No deals match this filter" />
       ) : (
         <div className="mt-3 flex flex-col gap-3">
           {filteredDeals.map((deal) => (
-            <Link
+            <div
               key={deal.id}
-              to={`/admin/deals/${deal.id}/edit`}
-              className="block rounded-lg border border-border bg-card p-4"
+              className="rounded-lg border border-border bg-card p-4"
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
@@ -192,7 +214,24 @@ export default function AdminDealsPage() {
                   </h2>
                   <p className="mt-0.5 text-xs text-content-secondary">{deal.venue_name}</p>
                 </div>
-                <span className="shrink-0 text-xs font-medium text-primary">Edit</span>
+                <div className="flex shrink-0 items-center gap-2">
+                  {deal.source_post_id ? (
+                    <button
+                      type="button"
+                      className="rounded-md border border-border bg-surface px-2 py-1 text-[11px] font-medium text-content-secondary disabled:opacity-50"
+                      disabled={reingestingId === deal.id || isDevMode}
+                      onClick={() => handleReingest(deal)}
+                    >
+                      {reingestingId === deal.id ? "Re-ingesting..." : "Re-ingest"}
+                    </button>
+                  ) : null}
+                  <Link
+                    to={`/admin/deals/${deal.id}/edit`}
+                    className="text-xs font-medium text-primary"
+                  >
+                    Edit
+                  </Link>
+                </div>
               </div>
 
               <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
@@ -223,7 +262,7 @@ export default function AdminDealsPage() {
                   Terms: {deal.terms}
                 </p>
               ) : null}
-            </Link>
+            </div>
           ))}
         </div>
       )}

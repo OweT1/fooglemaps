@@ -7,11 +7,12 @@ from geoalchemy2 import Geometry, functions as geo_func
 from geoalchemy2.elements import WKTElement
 from sqlalchemy import cast, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from commons.db import get_db_session
 from telepromos.models import Deal, DealPost, DealSource
 from telepromos.schemas import AdminDealDetail, AdminDealRow, AdminSourceRow, DealUpdate, IngestionRequest, IngestionRunRow
-from telepromos.services import enqueue_ingestion_run, sync_deal_sources_from_config
+from telepromos.services import enqueue_ingestion_run, reingest_deal_post, sync_deal_sources_from_config
 from telepromos.telegram_auth import get_current_admin_user
 
 router = APIRouter(prefix="/api/admin/deals", tags=["admin-deals"])
@@ -206,3 +207,44 @@ async def ingest_admin_deals(
         notify=payload.notify,
     )
     return IngestionRunRow.from_run(run)
+
+
+@router.post("/{deal_id}/reingest", dependencies=[Depends(get_current_admin_user)])
+async def reingest_deal(
+    deal_id: str,
+    session: AsyncSession = Depends(get_db_session),
+):
+    deal_uuid = _deal_uuid(deal_id)
+    deal = await session.get(Deal, deal_uuid)
+    if not deal:
+        raise HTTPException(status_code=404, detail="Deal not found")
+    if not deal.source_post_id:
+        raise HTTPException(status_code=400, detail="Deal has no source post to re-ingest")
+
+    result = await session.execute(
+        select(DealPost)
+        .options(selectinload(DealPost.source))
+        .where(DealPost.id == deal.source_post_id)
+    )
+    post = result.scalar_one_or_none()
+    if not post:
+        raise HTTPException(status_code=404, detail="Source post not found")
+
+    try:
+        created = await reingest_deal_post(post, session)
+        await session.commit()
+    except ValueError as e:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        await session.rollback()
+        raise HTTPException(status_code=502, detail=f"Re-ingest failed: {e}")
+
+    return {
+        "ok": True,
+        "source_post_id": str(post.id),
+        "shortcode": post.shortcode,
+        "deleted_and_recreated": True,
+        "new_deal_count": len(created),
+        "new_deal_ids": [str(d.id) for d in created],
+    }

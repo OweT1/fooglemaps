@@ -24,6 +24,9 @@ class InstagramClient(ABC):
   
   @abstractmethod
   def fetch_user_posts(self, username: str, posts_limit: int) -> list[dict]: pass
+
+  @abstractmethod
+  def fetch_post(self, shortcode: str) -> dict: pass
   
   @abstractmethod
   def close(self): pass
