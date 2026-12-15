@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useDeals } from "../context/DealsContext";
 import DealCard from "../components/DealCard";
 import CenteredMessage from "../components/CenteredMessage";
-import { DEAL_CATEGORIES, categoryMeta, dealStatus, sortDeals } from "../utils/deal";
+import { DEAL_CATEGORIES, categoryMeta, dealStatus, dedupeDealsById, sortDeals } from "../utils/deal";
 
 const FILTERS = [
   { key: "active", label: "Active" },
@@ -34,7 +34,7 @@ export default function DealsPage() {
   const effectiveOrdering = sorts.some((s) => s.key === ordering) ? ordering : sorts[0].key;
 
   const visible = useMemo(() => {
-    const filtered = deals.filter((deal) => dealStatus(deal) === filter);
+    const filtered = dedupeDealsById(deals).filter((deal) => dealStatus(deal) === filter);
     return sortDeals(filtered, effectiveOrdering);
   }, [deals, filter, effectiveOrdering]);
 

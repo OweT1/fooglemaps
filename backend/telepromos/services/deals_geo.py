@@ -1,22 +1,24 @@
 from geoalchemy2 import Geometry, functions as geo_func
 from sqlalchemy import cast
 
-from telepromos.models import Deal
+from telepromos.models import Deal, DealLocation
 from telepromos.schemas import GeoJSONFeature, GeoJSONGeometry
 
-DEAL_GEOMETRY = cast(
-    Deal.geom,
+DEAL_LOCATION_GEOMETRY = cast(
+    DealLocation.geom,
     Geometry(geometry_type="POINT", srid=4326, spatial_index=False),
 )
 
+# Map feature = one location row joined to its deal.
 DEAL_FEATURE_COLUMNS = (
-    Deal.id,
+    Deal.id.label("deal_id"),
+    DealLocation.id.label("location_id"),
     Deal.title,
-    Deal.venue_name,
+    DealLocation.venue_name.label("venue_name"),
     Deal.category,
-    Deal.address,
-    geo_func.ST_Y(DEAL_GEOMETRY).label("lat"),
-    geo_func.ST_X(DEAL_GEOMETRY).label("lng"),
+    DealLocation.address.label("address"),
+    geo_func.ST_Y(DEAL_LOCATION_GEOMETRY).label("lat"),
+    geo_func.ST_X(DEAL_LOCATION_GEOMETRY).label("lng"),
     Deal.discount_text,
     Deal.pct_off,
     Deal.valid_from,
@@ -32,7 +34,9 @@ def deal_feature_from_row(row, extra_properties: dict | None = None) -> GeoJSONF
         else None
     )
     properties = {
-        "id": str(row.id),
+        "id": str(row.deal_id),
+        "deal_id": str(row.deal_id),
+        "location_id": str(row.location_id),
         "title": row.title,
         "venue_name": row.venue_name,
         "category": row.category or "others",

@@ -2,16 +2,16 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from geoalchemy2 import functions as geo_func
-from sqlalchemy import or_, select
+from sqlalchemy import cast, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from commons.db import get_db_session
 from commons.logger import logger
-from telepromos.models import Deal, DealPost, DealSource
-from telepromos.schemas import DealDetail, DealSourceCredit, GeoJSONFeatureCollection
-from telepromos.services.deal_geo import (
+from telepromos.models import Deal, DealLocation, DealPost, DealSource
+from telepromos.schemas import DealDetail, DealLocationRow, DealSourceCredit, GeoJSONFeatureCollection
+from telepromos.services.deals_geo import (
     DEAL_FEATURE_COLUMNS,
-    DEAL_GEOMETRY,
+    DEAL_LOCATION_GEOMETRY,
     deal_feature_from_row,
 )
 
@@ -34,7 +34,7 @@ async def list_deals(
         offset,
     )
 
-    stmt = select(*DEAL_FEATURE_COLUMNS)
+    stmt = select(*DEAL_FEATURE_COLUMNS).join(DealLocation, DealLocation.deal_id == Deal.id)
 
     if active_only:
         from datetime import datetime, timezone
@@ -59,7 +59,7 @@ async def list_deals(
             raise HTTPException(status_code=400, detail="bbox must be minLng,minLat,maxLng,maxLat")
         min_lng, min_lat, max_lng, max_lat = parts
         envelope = geo_func.ST_MakeEnvelope(min_lng, min_lat, max_lng, max_lat, 4326)
-        stmt = stmt.where(geo_func.ST_Within(_geom_as_geometry, envelope))
+        stmt = stmt.where(geo_func.ST_Within(DEAL_LOCATION_GEOMETRY, envelope))
 
     stmt = (
         stmt.order_by(Deal.valid_until.asc().nullslast(), Deal.created_at.desc())
@@ -103,12 +103,39 @@ async def get_deal(deal_id: str, session: AsyncSession = Depends(get_db_session)
         raise HTTPException(status_code=404, detail="Deal not found")
     deal, source_shortcode = row
 
-    lat, lng = None, None
-    if deal.geom:
+    loc_result = await session.execute(
+        select(
+            DealLocation.id,
+            DealLocation.venue_name,
+            DealLocation.address,
+            geo_func.ST_Y(DEAL_LOCATION_GEOMETRY).label("lat"),
+            geo_func.ST_X(DEAL_LOCATION_GEOMETRY).label("lng"),
+        )
+        .where(DealLocation.deal_id == deal.id)
+        .order_by(DealLocation.created_at.asc())
+    )
+    locations = [
+        DealLocationRow(
+            id=str(r.id),
+            venue_name=r.venue_name,
+            address=r.address,
+            lat=float(r.lat) if r.lat is not None else None,
+            lng=float(r.lng) if r.lng is not None else None,
+        )
+        for r in loc_result.all()
+    ]
+
+    lat = locations[0].lat if locations else None
+    lng = locations[0].lng if locations else None
+    venue_name = locations[0].venue_name or deal.venue_name if locations else deal.venue_name
+    address = locations[0].address or deal.address if locations else deal.address
+
+    # fallback to legacy deal geom if no location rows (pre-migration rows)
+    if not locations and deal.geom:
         coord_result = await session.execute(
             select(
-                geo_func.ST_Y(DEAL_GEOMETRY).label("lat"),
-                geo_func.ST_X(DEAL_GEOMETRY).label("lng"),
+                geo_func.ST_Y(cast(Deal.geom, Geometry(geometry_type="POINT", srid=4326, spatial_index=False))).label("lat"),
+                geo_func.ST_X(cast(Deal.geom, Geometry(geometry_type="POINT", srid=4326, spatial_index=False))).label("lng"),
             ).where(Deal.id == deal.id)
         )
         coord_row = coord_result.one()
@@ -118,11 +145,12 @@ async def get_deal(deal_id: str, session: AsyncSession = Depends(get_db_session)
         id=str(deal.id),
         title=deal.title,
         description=deal.description,
-        venue_name=deal.venue_name,
+        venue_name=venue_name,
         category=deal.category or "others",
-        address=deal.address,
+        address=address,
         lat=lat,
         lng=lng,
+        locations=locations,
         discount_text=deal.discount_text,
         pct_off=deal.pct_off,
         valid_from=deal.valid_from,

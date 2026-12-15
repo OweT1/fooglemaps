@@ -6,9 +6,9 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from commons.db import get_db_session
-from telepromos.models import Deal, DealBookmark, TelegramUser
+from telepromos.models import Deal, DealBookmark, DealLocation, TelegramUser
 from telepromos.schemas import BookmarkState, GeoJSONFeatureCollection
-from telepromos.services.deal_geo import DEAL_FEATURE_COLUMNS, deal_feature_from_row
+from telepromos.services.deals_geo import DEAL_FEATURE_COLUMNS, deal_feature_from_row
 from telepromos.telegram_auth import get_current_telegram_user
 
 router = APIRouter(prefix="/api/me/bookmarks", tags=["bookmarks"])
@@ -22,8 +22,9 @@ async def list_bookmarks(
     stmt = (
         select(*DEAL_FEATURE_COLUMNS, DealBookmark.created_at.label("bookmarked_at"))
         .join(DealBookmark, DealBookmark.deal_id == Deal.id)
+        .join(DealLocation, DealLocation.deal_id == Deal.id)
         .where(DealBookmark.telegram_user_id == user.id)
-        .order_by(DealBookmark.created_at.desc(), Deal.created_at.desc())
+        .order_by(DealBookmark.created_at.desc(), Deal.created_at.desc(), DealLocation.created_at.asc())
     )
     rows = (await session.execute(stmt)).all()
     features = [

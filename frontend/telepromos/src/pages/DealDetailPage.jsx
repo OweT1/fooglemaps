@@ -82,7 +82,7 @@ export default function DealDetailPage() {
         <div className="flex-1 min-w-0">
           <h1 className="text-lg font-bold text-content leading-snug">{deal.title}</h1>
           <p className="mt-0.5 text-sm text-content-secondary">{deal.venue_name}</p>
-          {deal.address ? (
+          {!deal.locations?.length && deal.address ? (
             <p className="text-xs text-content-muted">{deal.address}</p>
           ) : null}
         </div>

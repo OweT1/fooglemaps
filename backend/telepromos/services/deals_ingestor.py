@@ -8,7 +8,7 @@ from commons import settings
 from commons.geocoder import _is_suspicious_centroid, geocode_location, search_places
 from commons.instagram import get_instagram_client
 from commons.logger import logger
-from telepromos.models import Deal, DealPost, DealSource
+from telepromos.models import Deal, DealLocation, DealPost, DealSource
 
 from .deals_extractor import extract_deal_from_caption
 
@@ -91,6 +91,23 @@ def _make_deal(*, title: str, venue_name: str, deal_data: dict, address: str | N
     )
 
 
+def _location_rows(deal: Deal, outlets: list[dict]) -> list[DealLocation]:
+    rows: list[DealLocation] = []
+    for outlet in outlets:
+        lat = outlet.get("lat")
+        lng = outlet.get("lng")
+        rows.append(
+            DealLocation(
+                deal_id=deal.id,
+                venue_name=(outlet.get("venue_name") or deal.venue_name)[:500],
+                address=outlet.get("address"),
+                place_id=outlet.get("place_id"),
+                geom=_build_geom(lat, lng),
+            )
+        )
+    return rows
+
+
 async def _create_deals_for_post(
     session: AsyncSession,
     *,
@@ -107,24 +124,31 @@ async def _create_deals_for_post(
         post_lat=post_lat,
         post_lng=post_lng,
     )
-    created: list[Deal] = []
-    for outlet in outlets:
-        deal = _make_deal(
-            title=title,
-            venue_name=outlet["venue_name"] or venue_name,
-            deal_data=deal_data,
-            address=outlet.get("address") or deal_data.get("address"),
-            lat=outlet.get("lat"),
-            lng=outlet.get("lng"),
-            source_post_id=db_post.id,
-        )
-        session.add(deal)
-        created.append(deal)
-    return created
+    if not outlets:
+        return []
+
+    primary = outlets[0]
+    deal = _make_deal(
+        title=title,
+        venue_name=primary.get("venue_name") or venue_name,
+        deal_data=deal_data,
+        address=primary.get("address") or deal_data.get("address"),
+        lat=primary.get("lat"),
+        lng=primary.get("lng"),
+        source_post_id=db_post.id,
+    )
+    session.add(deal)
+    await session.flush()
+    for loc in _location_rows(deal, outlets):
+        session.add(loc)
+    return [deal]
 
 
 async def reingest_deal_post(post: DealPost, session: AsyncSession) -> list[Deal]:
-    """Re-fetch and re-extract a single Instagram post, replacing its deals."""
+    """Re-fetch and re-extract a single Instagram post, replacing its deal data/locations.
+
+    Preserves the canonical Deal row (and its ID/bookmarks) when one exists.
+    """
     source = post.source
     if source is None:
         source = await session.get(DealSource, post.source_id)
@@ -143,13 +167,6 @@ async def reingest_deal_post(post: DealPost, session: AsyncSession) -> list[Deal
     # Refresh source timestamp so manual reingest is visible in admin.
     source.last_checked_at = datetime.now(timezone.utc)
 
-    existing_deals = (
-        await session.execute(select(Deal).where(Deal.source_post_id == post.id))
-    ).scalars().all()
-    for deal in existing_deals:
-        await session.delete(deal)
-    await session.flush()
-
     deal_data = {}
     if data.get("caption"):
         deal_data = await extract_deal_from_caption(data["caption"])
@@ -160,18 +177,65 @@ async def reingest_deal_post(post: DealPost, session: AsyncSession) -> list[Deal
         return []
 
     title = (deal_data.get("title") or venue_name)[:500]
-    created = await _create_deals_for_post(
-        session,
-        db_post=post,
-        deal_data=deal_data,
+    outlets = await _resolve_outlet_locations(
+        deal_data,
         venue_name=venue_name,
-        title=title,
         post_lat=data.get("lat"),
         post_lng=data.get("lng"),
     )
-    if not created:
+    if not outlets:
         logger.warning("No resolvable location for reingested post {}, no deals created", post.shortcode)
-    return created
+        return []
+
+    existing_deals = (
+        await session.execute(
+            select(Deal).where(Deal.source_post_id == post.id).order_by(Deal.created_at.asc())
+        )
+    ).scalars().all()
+
+    primary = outlets[0]
+    if existing_deals:
+        deal = existing_deals[0]
+        deal.title = title[:500]
+        deal.description = deal_data.get("description")
+        deal.venue_name = (primary.get("venue_name") or venue_name)[:500]
+        deal.category = deal_data.get("category") or "others"
+        deal.address = primary.get("address") or deal_data.get("address")
+        deal.geom = _build_geom(primary.get("lat"), primary.get("lng"))
+        deal.discount_text = deal_data.get("discount_text")
+        deal.pct_off = deal_data.get("pct_off")
+        deal.valid_from = deal_data.get("valid_from")
+        deal.valid_until = deal_data.get("valid_until")
+        deal.terms = deal_data.get("terms")
+        # remove duplicate deal rows from old multi-deal model; keep canonical first
+        for extra in existing_deals[1:]:
+            await session.delete(extra)
+        # replace locations
+        existing_locs = (
+            await session.execute(select(DealLocation).where(DealLocation.deal_id == deal.id))
+        ).scalars().all()
+        for loc in existing_locs:
+            await session.delete(loc)
+        await session.flush()
+        for loc in _location_rows(deal, outlets):
+            session.add(loc)
+        return [deal]
+
+    # No existing deal (legacy edge case): create one.
+    deal = _make_deal(
+        title=title,
+        venue_name=primary.get("venue_name") or venue_name,
+        deal_data=deal_data,
+        address=primary.get("address") or deal_data.get("address"),
+        lat=primary.get("lat"),
+        lng=primary.get("lng"),
+        source_post_id=post.id,
+    )
+    session.add(deal)
+    await session.flush()
+    for loc in _location_rows(deal, outlets):
+        session.add(loc)
+    return [deal]
 
 
 async def _resolve_outlet_locations(deal_data: dict, venue_name: str, post_lat, post_lng):
