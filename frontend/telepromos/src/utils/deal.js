@@ -88,6 +88,18 @@ export function parseDeals(collection) {
     .filter((deal) => deal.id);
 }
 
+export function dedupeDealsById(deals) {
+  const seen = new Set();
+  const out = [];
+  for (const deal of deals) {
+    const key = String(deal.id);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(deal);
+  }
+  return out;
+}
+
 function time(value, fallback) {
   return value ? new Date(value).getTime() : fallback;
 }

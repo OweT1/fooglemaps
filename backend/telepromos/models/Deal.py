@@ -44,3 +44,6 @@ class Deal(Base):
     )
 
     source_post: Mapped[Optional["DealPost"]] = relationship(back_populates="deals")
+    locations: Mapped[list["DealLocation"]] = relationship(
+        back_populates="deal", cascade="all, delete-orphan"
+    )

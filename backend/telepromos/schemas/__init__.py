@@ -7,6 +7,7 @@ from .admin import (
 )
 from .deal import (
     DealDetail,
+    DealLocationRow,
     DealListRow,
     DealPostRow,
     DealRow,
@@ -33,6 +34,7 @@ __all__ = [
     "AdminSourceRow",
     "TelegramUserRow",
     "DealDetail",
+    "DealLocationRow",
     "DealListRow",
     "DealPostRow",
     "DealRow",

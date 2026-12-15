@@ -41,6 +41,14 @@ class DealRow(BaseModel):
     created_at: datetime
 
 
+class DealLocationRow(BaseModel):
+    id: str
+    venue_name: Optional[str] = None
+    address: Optional[str] = None
+    lat: Optional[float] = None
+    lng: Optional[float] = None
+
+
 class DealDetail(BaseModel):
     id: str
     title: str
@@ -50,6 +58,7 @@ class DealDetail(BaseModel):
     address: Optional[str] = None
     lat: Optional[float] = None
     lng: Optional[float] = None
+    locations: list[DealLocationRow] = Field(default_factory=list)
     discount_text: Optional[str] = None
     pct_off: Optional[int] = None
     valid_from: Optional[datetime] = None

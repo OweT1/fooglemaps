@@ -362,16 +362,23 @@ export default function MapPage() {
   );
 
   const selectedId = searchParams.get("deal");
+  const selectedLocationId = searchParams.get("loc");
   const selected = useMemo(
     () =>
-      visibleDeals.find((deal) => String(deal.id) === String(selectedId)) ??
+      visibleDeals.find((deal) =>
+        selectedLocationId
+          ? String(deal.location_id) === String(selectedLocationId)
+          : String(deal.id) === String(selectedId),
+      ) ??
       deals.find(
         (deal) =>
-          String(deal.id) === String(selectedId) &&
+          (selectedLocationId
+            ? String(deal.location_id) === String(selectedLocationId)
+            : String(deal.id) === String(selectedId)) &&
           dealStatus(deal) !== "expired",
       ) ??
       null,
-    [visibleDeals, deals, selectedId],
+    [visibleDeals, deals, selectedId, selectedLocationId],
   );
 
   const markers = useMemo(
@@ -380,11 +387,13 @@ export default function MapPage() {
         ...deal,
         icon: markerIcon(
           deal,
-          String(deal.id) === String(selectedId),
+          selectedLocationId
+            ? String(deal.location_id) === String(selectedLocationId)
+            : String(deal.id) === String(selectedId),
           ids.has(String(deal.id)),
         ),
       })),
-    [visibleDeals, selectedId, ids],
+    [visibleDeals, selectedId, selectedLocationId, ids],
   );
   const bounds = useMemo(
     () => visibleDeals.map((d) => [d.lat, d.lng]),
@@ -403,6 +412,8 @@ export default function MapPage() {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
       next.set("deal", String(deal.id));
+      if (deal.location_id) next.set("loc", String(deal.location_id));
+      else next.delete("loc");
       return next;
     });
   }
@@ -411,6 +422,7 @@ export default function MapPage() {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
       next.delete("deal");
+      next.delete("loc");
       return next;
     });
   }
@@ -481,7 +493,7 @@ export default function MapPage() {
               >
                 {markers.map((deal) => (
                   <Marker
-                    key={deal.id}
+                    key={deal.location_id || deal.id}
                     position={[deal.lat, deal.lng]}
                     icon={deal.icon}
                     eventHandlers={{ click: () => selectDeal(deal) }}
