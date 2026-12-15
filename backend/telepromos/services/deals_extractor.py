@@ -103,7 +103,7 @@ def _parse_json(text: str | None) -> dict:
 
 
 async def extract_deal_from_caption(caption: str) -> dict:
-    prompt = EXTRACTION_PROMPT.format(caption=caption[:2000])
+    prompt = EXTRACTION_PROMPT.replace("{caption}", caption[:2000])
 
     try:
         client = get_async_openrouter_client()
