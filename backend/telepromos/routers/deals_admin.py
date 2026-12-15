@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from commons.db import get_db_session
+from commons.logger import logger
 from telepromos.models import Deal, DealPost, DealSource
 from telepromos.schemas import AdminDealDetail, AdminDealRow, AdminSourceRow, DealUpdate, IngestionRequest, IngestionRunRow
 from telepromos.services import enqueue_ingestion_run, reingest_deal_post, sync_deal_sources_from_config
@@ -238,7 +239,8 @@ async def reingest_deal(
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         await session.rollback()
-        raise HTTPException(status_code=502, detail=f"Re-ingest failed: {e}")
+        logger.exception("Re-ingest failed for deal {} post {}", deal_id, post.shortcode)
+        raise HTTPException(status_code=500, detail=f"Re-ingest failed: {e}")
 
     return {
         "ok": True,

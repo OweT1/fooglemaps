@@ -140,6 +140,9 @@ async def reingest_deal_post(post: DealPost, session: AsyncSession) -> list[Deal
     post.raw_json = data.get("raw_json")
     post.taken_at = data.get("taken_at")
 
+    # Refresh source timestamp so manual reingest is visible in admin.
+    source.last_checked_at = datetime.now(timezone.utc)
+
     existing_deals = (
         await session.execute(select(Deal).where(Deal.source_post_id == post.id))
     ).scalars().all()
