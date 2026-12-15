@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { apiFetch, isDevMode } from "../api";
 import DealBadge from "../components/DealBadge";
 import BookmarkButton from "../components/BookmarkButton";
@@ -67,6 +67,8 @@ export default function DealDetailPage() {
   const statusLabel =
     status === "active" ? "Active" : status === "upcoming" ? startsIn(deal) : "Expired";
   const tint = status === "active" ? "--color-success" : "--color-primary";
+  const mappableLocations = (deal.locations || []).filter((loc) => loc.lat != null && loc.lng != null);
+  const hasMappableLocation = mappableLocations.length > 0 || (deal.lat != null && deal.lng != null);
 
   return (
     <div className="px-4 pt-4 pb-8">
@@ -89,7 +91,7 @@ export default function DealDetailPage() {
         <BookmarkButton deal={deal} className="mt-0.5 shrink-0" />
       </div>
 
-      <div className="mt-4 flex flex-col gap-2">
+      <div className="mt-4 flex flex-wrap items-center gap-2">
         <span
           className="inline-flex self-start text-xs font-medium px-2.5 py-1 rounded-md"
           style={{
@@ -102,12 +104,48 @@ export default function DealDetailPage() {
         >
           {statusLabel}
         </span>
+        {hasMappableLocation ? (
+          <Link
+            to={`/?deal=${encodeURIComponent(deal.id)}`}
+            className="inline-flex items-center rounded-md border border-border bg-surface px-2.5 py-1 text-xs font-medium text-content-secondary"
+          >
+            {mappableLocations.length > 1 ? "Show outlets on map" : "Show on map"}
+          </Link>
+        ) : null}
       </div>
 
       {deal.description ? (
         <p className="mt-4 text-sm text-content-secondary leading-relaxed">
           {deal.description}
         </p>
+      ) : null}
+
+      {deal.locations?.length > 1 ? (
+        <section className="mt-5 flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-xs font-semibold uppercase tracking-wide text-content-muted">
+              Outlets ({deal.locations.length})
+            </h2>
+            <Link
+              to={`/?deal=${encodeURIComponent(deal.id)}`}
+              className="text-xs font-medium text-primary"
+            >
+              Show all on map
+            </Link>
+          </div>
+          <div className="flex flex-col gap-2">
+            {deal.locations.map((loc) => (
+              <Link
+                key={loc.id || `${loc.lat}-${loc.lng}-${loc.address}`}
+                to={`/?deal=${encodeURIComponent(deal.id)}${loc.id ? `&loc=${encodeURIComponent(loc.id)}` : ""}`}
+                className="rounded-lg border border-border bg-card px-3 py-2.5"
+              >
+                <p className="text-sm font-medium text-content">{loc.venue_name || deal.venue_name}</p>
+                {loc.address ? <p className="mt-0.5 text-xs text-content-muted">{loc.address}</p> : null}
+              </Link>
+            ))}
+          </div>
+        </section>
       ) : null}
 
       <section className="mt-5 flex flex-col gap-2">

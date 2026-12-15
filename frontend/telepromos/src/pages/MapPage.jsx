@@ -117,13 +117,14 @@ class MapErrorBoundary extends Component {
   }
 }
 
-function MapController({ selected, fitToken, bounds }) {
+function MapController({ selected, fitToken, bounds, fitAllLocations }) {
   const map = useMap();
   useEffect(() => {
+    if (fitAllLocations) return;
     if (selected?.lat != null && selected?.lng != null) {
       map.panTo([selected.lat, selected.lng], { animate: true });
     }
-  }, [map, selected?.id]);
+  }, [map, selected?.id, selected?.location_id, fitAllLocations]);
   useEffect(() => {
     if (!fitToken || !bounds || bounds.length === 0) return;
     if (bounds.length === 1) {
@@ -331,6 +332,9 @@ export default function MapPage() {
   const [locating, setLocating] = useState(false);
   const [showNoLocation, setShowNoLocation] = useState(false);
 
+  const selectedId = searchParams.get("deal");
+  const selectedLocationId = searchParams.get("loc");
+
   const visibleDeals = useMemo(
     () =>
       deals.filter((deal) => {
@@ -338,12 +342,14 @@ export default function MapPage() {
           return false;
         const status = dealStatus(deal);
         if (status === "expired") return false;
+        const forceShow = selectedId && String(deal.id) === String(selectedId);
+        if (forceShow) return true;
         if (filter !== "all" && status !== filter) return false;
         if (!selectedCategories.has(deal.category || "others")) return false;
         if (bookmarkedOnly && !ids.has(String(deal.id))) return false;
         return true;
       }),
-    [deals, filter, selectedCategories, bookmarkedOnly, ids],
+    [deals, filter, selectedCategories, bookmarkedOnly, ids, selectedId],
   );
 
   const noLocationDeals = useMemo(
@@ -361,8 +367,6 @@ export default function MapPage() {
     [deals, filter, selectedCategories, bookmarkedOnly, ids],
   );
 
-  const selectedId = searchParams.get("deal");
-  const selectedLocationId = searchParams.get("loc");
   const selected = useMemo(
     () =>
       visibleDeals.find((deal) =>
@@ -381,24 +385,34 @@ export default function MapPage() {
     [visibleDeals, deals, selectedId, selectedLocationId],
   );
 
+  const highlightedDealId = selectedLocationId ? null : selectedId;
   const markers = useMemo(
     () =>
-      visibleDeals.map((deal) => ({
-        ...deal,
-        icon: markerIcon(
-          deal,
-          selectedLocationId
-            ? String(deal.location_id) === String(selectedLocationId)
-            : String(deal.id) === String(selectedId),
-          ids.has(String(deal.id)),
-        ),
-      })),
-    [visibleDeals, selectedId, selectedLocationId, ids],
+      visibleDeals.map((deal) => {
+        const highlighted = selectedLocationId
+          ? String(deal.location_id) === String(selectedLocationId)
+          : String(deal.id) === String(highlightedDealId);
+        return {
+          ...deal,
+          highlighted,
+          icon: markerIcon(deal, highlighted, ids.has(String(deal.id))),
+        };
+      }),
+    [visibleDeals, selectedId, selectedLocationId, highlightedDealId, ids],
   );
-  const bounds = useMemo(
-    () => visibleDeals.map((d) => [d.lat, d.lng]),
-    [visibleDeals],
-  );
+  const selectedDealPoints = useMemo(() => {
+    if (!selectedId || selectedLocationId) return null;
+    return visibleDeals
+      .filter((d) => String(d.id) === String(selectedId))
+      .map((d) => [d.lat, d.lng]);
+  }, [visibleDeals, selectedId, selectedLocationId]);
+
+  const bounds = useMemo(() => {
+    const pts = highlightedDealId
+      ? visibleDeals.filter((d) => String(d.id) === String(highlightedDealId))
+      : visibleDeals;
+    return (pts.length ? pts : visibleDeals).map((d) => [d.lat, d.lng]);
+  }, [visibleDeals, highlightedDealId]);
 
   useEffect(() => {
     document.querySelectorAll(".leaflet-container").forEach((el) => {
@@ -406,6 +420,12 @@ export default function MapPage() {
       el.style.width = "100%";
     });
   }, [markers.length, selected?.id]);
+
+  useEffect(() => {
+    if (!selectedDealPoints || selectedDealPoints.length === 0) return;
+    // fit to all outlets for a deal when opened via "Show on map" (no loc param)
+    setFitToken((t) => t + 1);
+  }, [selectedId, selectedLocationId, selectedDealPoints?.length]);
 
   function selectDeal(deal) {
     setShowNoLocation(false);
@@ -482,6 +502,7 @@ export default function MapPage() {
                 selected={selected}
                 fitToken={fitToken}
                 bounds={bounds}
+                fitAllLocations={!!selectedDealPoints?.length}
               />
               <LocateListener />
               <MarkerClusterGroup
