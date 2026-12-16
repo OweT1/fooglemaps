@@ -196,9 +196,9 @@ function PreviewSheet({ deal, onClose }) {
           <p className="mt-0.5 text-xs font-semibold text-content-secondary">
             {deal.venue_name}
           </p>
-          {deal.address ? (
+          {(deal.location_address || deal.address) ? (
             <p className="mt-1 text-[11px] text-content-muted">
-              {deal.address}
+              {deal.location_address || deal.address}
             </p>
           ) : null}
         </div>
@@ -402,17 +402,15 @@ export default function MapPage() {
   );
   const selectedDealPoints = useMemo(() => {
     if (!selectedId || selectedLocationId) return null;
-    return visibleDeals
-      .filter((d) => String(d.id) === String(selectedId))
-      .map((d) => [d.lat, d.lng]);
+    const pts = visibleDeals.filter((d) => String(d.id) === String(selectedId));
+    return pts.length ? pts.map((d) => [d.lat, d.lng]) : null;
   }, [visibleDeals, selectedId, selectedLocationId]);
 
   const bounds = useMemo(() => {
-    const pts = highlightedDealId
-      ? visibleDeals.filter((d) => String(d.id) === String(highlightedDealId))
-      : visibleDeals;
-    return (pts.length ? pts : visibleDeals).map((d) => [d.lat, d.lng]);
-  }, [visibleDeals, highlightedDealId]);
+    if (selectedDealPoints?.length) return selectedDealPoints;
+    const pts = visibleDeals;
+    return pts.map((d) => [d.lat, d.lng]);
+  }, [visibleDeals, selectedDealPoints]);
 
   useEffect(() => {
     document.querySelectorAll(".leaflet-container").forEach((el) => {

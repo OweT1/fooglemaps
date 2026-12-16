@@ -80,8 +80,6 @@ def _make_deal(*, title: str, venue_name: str, deal_data: dict, address: str | N
         description=deal_data.get("description"),
         venue_name=venue_name[:500],
         category=deal_data.get("category") or "others",
-        address=address,
-        geom=_build_geom(lat, lng),
         discount_text=deal_data.get("discount_text"),
         pct_off=deal_data.get("pct_off"),
         valid_from=deal_data.get("valid_from"),
@@ -200,8 +198,8 @@ async def reingest_deal_post(post: DealPost, session: AsyncSession) -> list[Deal
         deal.description = deal_data.get("description")
         deal.venue_name = (primary.get("venue_name") or venue_name)[:500]
         deal.category = deal_data.get("category") or "others"
-        deal.address = primary.get("address") or deal_data.get("address")
-        deal.geom = _build_geom(primary.get("lat"), primary.get("lng"))
+        # address stored on deal_locations
+        # geom stored on deal_locations (Deal.geom removed)
         deal.discount_text = deal_data.get("discount_text")
         deal.pct_off = deal_data.get("pct_off")
         deal.valid_from = deal_data.get("valid_from")

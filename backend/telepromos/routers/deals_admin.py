@@ -18,10 +18,7 @@ from telepromos.telegram_auth import get_current_admin_user
 
 router = APIRouter(prefix="/api/admin/deals", tags=["admin-deals"])
 
-_geom_as_geometry = cast(
-    Deal.geom,
-    Geometry(geometry_type="POINT", srid=4326, spatial_index=False),
-)
+
 _location_geometry = cast(
     DealLocation.geom,
     Geometry(geometry_type="POINT", srid=4326, spatial_index=False),
@@ -71,7 +68,7 @@ def _serialize(
         description=deal.description,
         venue_name=venue_name or deal.venue_name,
         category=deal.category or "others",
-        address=address if address is not None else deal.address,
+        address=address,
         lat=float(lat) if lat is not None else None,
         lng=float(lng) if lng is not None else None,
         discount_text=deal.discount_text,
@@ -116,7 +113,6 @@ async def list_admin_deals(
             or_(
                 Deal.title.ilike(pattern),
                 Deal.venue_name.ilike(pattern),
-                Deal.address.ilike(pattern),
                 DealLocation.venue_name.ilike(pattern),
                 DealLocation.address.ilike(pattern),
             )
@@ -210,7 +206,7 @@ async def update_admin_deal(
         geom = None
         if lat is not None and lng is not None:
             geom = WKTElement(f"POINT({lng} {lat})", srid=4326)
-        deal.geom = geom
+        # geom lives on deal_locations
         loc_result = await session.execute(
             select(DealLocation).where(DealLocation.deal_id == deal.id).order_by(DealLocation.created_at.asc())
         )
@@ -237,6 +233,9 @@ async def update_admin_deal(
                     loc.address = address
 
     for key, value in values.items():
+        if key == "address":
+            # stored on deal_locations
+            continue
         setattr(deal, key, value)
 
     await session.commit()
