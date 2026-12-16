@@ -13,6 +13,63 @@ const STATUS_FILTERS = [
   { key: "expired", label: "Expired" },
 ];
 
+const inputClass =
+  "mt-1 w-full rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs text-content placeholder:text-content-muted";
+
+function emptyLocationDraft(deal) {
+  return {
+    dealId: deal.id,
+    venue_name: deal.venue_name ?? "",
+    address: "",
+    lat: "",
+    lng: "",
+  };
+}
+
+function normalizeLocation(location) {
+  return {
+    ...(location.id ? { id: location.id } : {}),
+    venue_name: location.venue_name ?? null,
+    address: location.address ?? null,
+    lat: location.lat ?? null,
+    lng: location.lng ?? null,
+  };
+}
+
+function normalizeLocationDraft(draft, deal) {
+  const venueName = draft.venue_name.trim() || deal.venue_name;
+  const address = draft.address.trim() || null;
+  const latFilled = draft.lat !== "";
+  const lngFilled = draft.lng !== "";
+  if (latFilled !== lngFilled) {
+    throw new Error("Enter both latitude and longitude, or leave both blank");
+  }
+  let lat = null;
+  let lng = null;
+  if (latFilled) {
+    lat = Number(draft.lat);
+    lng = Number(draft.lng);
+    if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
+      throw new Error("Latitude must be between -90 and 90");
+    }
+    if (!Number.isFinite(lng) || lng < -180 || lng > 180) {
+      throw new Error("Longitude must be between -180 and 180");
+    }
+  }
+  return { venue_name: venueName, address, lat, lng };
+}
+
+function withLocations(deal, locations) {
+  return {
+    ...deal,
+    locations,
+    location_count: locations.length,
+    address: locations.length > 1 ? "Multiple Locations" : locations[0]?.address ?? null,
+    lat: locations[0]?.lat ?? null,
+    lng: locations[0]?.lng ?? null,
+  };
+}
+
 function fixtureAdminDeals() {
   return FIXTURES.features.map((feature) => {
     const props = feature.properties;
@@ -66,17 +123,27 @@ function formatCoordinates(lat, lng) {
   return `${Number(lat).toFixed(6)}, ${Number(lng).toFixed(6)}`;
 }
 
-function LocationRow({ location }) {
+function LocationRow({ location, onRemove, disabled }) {
   const coords = formatCoordinates(location.lat, location.lng);
   return (
-    <div className="flex flex-wrap items-baseline gap-x-2 text-xs">
-      <span className="font-semibold text-content-secondary">
-        {location.venue_name || "Unnamed outlet"}
-      </span>
-      {location.address ? (
-        <span className="text-content-muted">{location.address}</span>
-      ) : null}
-      {coords !== "—" ? <span className="text-content-muted">{coords}</span> : null}
+    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-xs">
+      <div className="flex min-w-0 flex-wrap gap-x-2">
+        <span className="font-semibold text-content-secondary">
+          {location.venue_name || "Unnamed outlet"}
+        </span>
+        {location.address ? (
+          <span className="text-content-muted">{location.address}</span>
+        ) : null}
+        {coords !== "—" ? <span className="text-content-muted">{coords}</span> : null}
+      </div>
+      <button
+        type="button"
+        className="shrink-0 text-[11px] font-medium text-danger disabled:opacity-50"
+        disabled={disabled}
+        onClick={onRemove}
+      >
+        Remove
+      </button>
     </div>
   );
 }
@@ -98,6 +165,8 @@ export default function AdminDealsPage() {
   const [status, setStatus] = useState("all");
   const [reloadKey, setReloadKey] = useState(0);
   const [reingestingId, setReingestingId] = useState(null);
+  const [savingLocationsId, setSavingLocationsId] = useState(null);
+  const [locationDraft, setLocationDraft] = useState(null);
   const [notice, setNotice] = useState(null);
 
   useEffect(() => {
@@ -135,6 +204,65 @@ export default function AdminDealsPage() {
       setNotice(`Re-ingest failed: ${e.message}`);
     } finally {
       setReingestingId(null);
+    }
+  }
+
+  function setDraftField(key, value) {
+    setLocationDraft((prev) => (prev ? { ...prev, [key]: value } : prev));
+    setNotice(null);
+  }
+
+  async function saveLocations(deal, locations, successMessage) {
+    setSavingLocationsId(deal.id);
+    setNotice(null);
+    try {
+      if (isDevMode) {
+        const updated = withLocations(
+          deal,
+          locations.map((location, index) => ({
+            ...location,
+            id: location.id || `dev-location-${Date.now()}-${index}`,
+          })),
+        );
+        setDeals((prev) => prev.map((item) => (item.id === deal.id ? updated : item)));
+      } else {
+        const updated = await apiFetch(`/admin/deals/${deal.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ locations: locations.map(normalizeLocation) }),
+        });
+        setDeals((prev) => prev.map((item) => (item.id === deal.id ? updated : item)));
+      }
+      setLocationDraft(null);
+      setNotice(successMessage);
+    } catch (e) {
+      setNotice(`Location update failed: ${e.message}`);
+    } finally {
+      setSavingLocationsId(null);
+    }
+  }
+
+  function handleRemoveLocation(deal, location) {
+    const locations = (deal.locations ?? []).filter(
+      (item) => String(item.id) !== String(location.id),
+    );
+    saveLocations(deal, locations, `Removed location from ${deal.title}`);
+  }
+
+  function handleAddLocation(deal) {
+    if (!locationDraft || locationDraft.dealId !== deal.id) {
+      setLocationDraft(emptyLocationDraft(deal));
+      setNotice(null);
+      return;
+    }
+    try {
+      const location = normalizeLocationDraft(locationDraft, deal);
+      saveLocations(
+        deal,
+        [...(deal.locations ?? []), location],
+        `Added location to ${deal.title}`,
+      );
+    } catch (e) {
+      setNotice(e.message);
     }
   }
 
@@ -295,22 +423,105 @@ export default function AdminDealsPage() {
                 <Detail label="Updated" value={formatDateTime(deal.updated_at)} />
               </dl>
 
-              {deal.locations?.length ? (
-                <div className="mt-3">
+              <div className="mt-3">
+                <div className="flex items-center justify-between gap-3">
                   <p className="text-[11px] font-semibold uppercase tracking-wide text-content-muted">
                     Outlets
                   </p>
-                  <div className="mt-1 flex flex-col gap-1">
+                  <button
+                    type="button"
+                    className="rounded-md border border-border bg-surface px-2 py-1 text-[11px] font-medium text-content-secondary disabled:opacity-50"
+                    disabled={savingLocationsId === deal.id}
+                    onClick={() => handleAddLocation(deal)}
+                  >
+                    {locationDraft?.dealId === deal.id ? "Save location" : "Add location"}
+                  </button>
+                </div>
+
+                {locationDraft?.dealId === deal.id ? (
+                  <div className="mt-2 rounded-md border border-border bg-surface p-2.5">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <label className="block">
+                        <span className="text-[11px] font-semibold text-content-muted">
+                          Venue
+                        </span>
+                        <input
+                          className={inputClass}
+                          value={locationDraft.venue_name}
+                          onChange={(event) => setDraftField("venue_name", event.target.value)}
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-[11px] font-semibold text-content-muted">
+                          Address
+                        </span>
+                        <input
+                          className={inputClass}
+                          value={locationDraft.address}
+                          onChange={(event) => setDraftField("address", event.target.value)}
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-[11px] font-semibold text-content-muted">
+                          Latitude
+                        </span>
+                        <input
+                          type="number"
+                          className={inputClass}
+                          value={locationDraft.lat}
+                          onChange={(event) => setDraftField("lat", event.target.value)}
+                          min={-90}
+                          max={90}
+                          step="any"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-[11px] font-semibold text-content-muted">
+                          Longitude
+                        </span>
+                        <input
+                          type="number"
+                          className={inputClass}
+                          value={locationDraft.lng}
+                          onChange={(event) => setDraftField("lng", event.target.value)}
+                          min={-180}
+                          max={180}
+                          step="any"
+                        />
+                      </label>
+                    </div>
+                    <div className="mt-2 flex items-center justify-between gap-3">
+                      <p className="text-[11px] text-content-muted">
+                        Leave coordinates blank for a no-location outlet.
+                      </p>
+                      <button
+                        type="button"
+                        className="text-[11px] font-medium text-content-secondary"
+                        onClick={() => setLocationDraft(null)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+
+                {deal.locations?.length ? (
+                  <div className="mt-2 flex flex-col gap-2">
                     {deal.locations.map((location) => (
-                      <LocationRow key={location.id} location={location} />
+                      <LocationRow
+                        key={location.id}
+                        location={location}
+                        disabled={savingLocationsId === deal.id}
+                        onRemove={() => handleRemoveLocation(deal, location)}
+                      />
                     ))}
                   </div>
-                </div>
-              ) : (
-                <p className="mt-3 text-xs text-content-muted">
-                  No outlet locations. This deal appears in the “no location” list.
-                </p>
-              )}
+                ) : (
+                  <p className="mt-2 text-xs text-content-muted">
+                    No outlet locations. This deal appears in the “no location” list.
+                  </p>
+                )}
+              </div>
 
               {deal.description ? (
                 <p className="mt-3 line-clamp-2 text-xs leading-relaxed text-content-secondary">
