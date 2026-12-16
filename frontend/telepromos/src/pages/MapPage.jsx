@@ -20,6 +20,17 @@ const MarkerClusterGroup =
   MarkerClusterGroupDefault.default || MarkerClusterGroupDefault;
 const SINGAPORE = [1.3521, 103.8198];
 
+function isInSingapore(lat, lng) {
+  if (lat == null || lng == null) return false;
+  return lat >= 1.13 && lat <= 1.47 && lng >= 103.6 && lng <= 104.1;
+}
+
+function mentionsMalaysia(deal) {
+  return [deal.address, deal.location_address].some((value) =>
+    String(value || "").toLowerCase().includes("malaysia"),
+  );
+}
+
 function statusMeta(deal) {
   const status = dealStatus(deal);
   if (status === "upcoming") {
@@ -363,6 +374,7 @@ export default function MapPage() {
     () =>
       deals.filter((deal) => {
         if (deal.lat == null || deal.lng == null) return false;
+        if (!isInSingapore(deal.lat, deal.lng) || mentionsMalaysia(deal)) return false;
         const status = dealStatus(deal);
         if (status === "expired") return false;
         const forceShow = selectedId && String(deal.id) === String(selectedId);
@@ -379,6 +391,7 @@ export default function MapPage() {
     () =>
       deals.filter((deal) => {
         if (deal.lat != null && deal.lng != null) return false;
+        if (mentionsMalaysia(deal)) return false;
         const status = dealStatus(deal);
         if (status === "expired") return false;
         if (filter !== "all" && status !== filter) return false;
@@ -388,6 +401,11 @@ export default function MapPage() {
       }),
     [deals, filter, selectedCategories, bookmarkedOnly, ids],
   );
+
+  const visibleCounts = useMemo(() => {
+    const dealIds = new Set(visibleDeals.map((deal) => String(deal.id)));
+    return { deals: dealIds.size, outlets: visibleDeals.length };
+  }, [visibleDeals]);
 
   const selected = useMemo(
     () =>
@@ -579,8 +597,8 @@ export default function MapPage() {
                     >
                       {locating ? "Locating..." : "Near me"}
                     </button>
-                    <span className="ml-1 min-w-5 text-right text-xs font-bold text-content-muted">
-                      {visibleDeals.length}
+                    <span className="ml-1 whitespace-nowrap text-right text-[11px] font-bold text-content-muted">
+                      {visibleCounts.deals} deals across {visibleCounts.outlets} outlets
                     </span>
                   </div>
                 </div>
