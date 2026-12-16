@@ -40,6 +40,17 @@ async def geocode_location(location_name: str) -> tuple[Optional[float], Optiona
 
     if data.get("status") != "OK" or not data.get("results"):
         logger.warning("Geocoding returned no results for '{}': {}", location_name, data.get("status"))
+        places = await search_places(f"{location_name}, Singapore", limit=1)
+        if places:
+            place = places[0]
+            logger.debug(
+                "Places fallback for '{}' -> ({}, {}): {}",
+                location_name,
+                place.get("lat"),
+                place.get("lng"),
+                place.get("address"),
+            )
+            return place.get("lat"), place.get("lng"), place.get("address")
         return None, None, None
 
     result = data["results"][0]
