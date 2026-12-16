@@ -132,16 +132,35 @@ export default function DealDetailPage() {
             </Link>
           </div>
           <div className="flex flex-col gap-2">
-            {deal.locations.map((loc) => (
-              <Link
-                key={loc.id || `${loc.lat}-${loc.lng}-${loc.address}`}
-                to={`/map?deal=${encodeURIComponent(deal.id)}${loc.id ? `&loc=${encodeURIComponent(loc.id)}` : ""}`}
-                className="rounded-lg border border-border bg-card px-3 py-2.5"
-              >
-                <p className="text-sm font-medium text-content">{loc.venue_name || deal.venue_name}</p>
-                {loc.address ? <p className="mt-0.5 text-xs text-content-muted">{loc.address}</p> : null}
-              </Link>
-            ))}
+            {deal.locations.map((loc) => {
+              const mapsQuery =
+                [loc.venue_name || deal.venue_name, loc.address].filter(Boolean).join(" ") ||
+                (loc.lat != null && loc.lng != null ? `${loc.lat},${loc.lng}` : "");
+              const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapsQuery)}`;
+              return (
+                <div
+                  key={loc.id || `${loc.lat}-${loc.lng}-${loc.address}`}
+                  className="rounded-lg border border-border bg-card px-3 py-2.5"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <Link
+                      to={`/map?deal=${encodeURIComponent(deal.id)}${loc.id ? `&loc=${encodeURIComponent(loc.id)}` : ""}`}
+                      className="min-w-0 flex-1"
+                    >
+                      <p className="text-sm font-medium text-content">{loc.venue_name || deal.venue_name}</p>
+                      {loc.address ? <p className="mt-0.5 text-xs text-content-muted">{loc.address}</p> : null}
+                    </Link>
+                    <button
+                      type="button"
+                      className="shrink-0 rounded-md border border-border bg-surface px-2 py-1 text-[11px] font-medium text-primary"
+                      onClick={() => openExternal(mapsUrl)}
+                    >
+                      Directions
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </section>
       ) : null}
