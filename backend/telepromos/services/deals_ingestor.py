@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from commons import settings
-from commons.geocoder import _is_suspicious_centroid, geocode_location, search_places_sg
+from commons.geocoder import _is_suspicious_centroid, geocode_location, resolve_place, search_places_sg
 from commons.instagram import get_instagram_client
 from commons.logger import logger
 from telepromos.models import Deal, DealLocation, DealPost, DealSource
@@ -106,6 +106,31 @@ def _location_rows(deal: Deal, outlets: list[dict]) -> list[DealLocation]:
     return rows
 
 
+async def _resolve_excluded_place_ids(deal_data: dict, venue_name: str) -> set[str]:
+    excluded = [
+        loc
+        for loc in (deal_data.get("excluded_locations") or [])
+        if isinstance(loc, dict) and (loc.get("venue_name") or loc.get("address"))
+    ]
+    ids: set[str] = set()
+    for loc in excluded:
+        name = (loc.get("venue_name") or venue_name or "").strip() or venue_name
+        address = (loc.get("address") or "").strip()
+        query = f"{name}, {address or 'Singapore'}".strip()
+        place = await resolve_place(query)
+        place_id = place.get("place_id") if place else None
+        if place_id:
+            ids.add(str(place_id))
+    if ids:
+        logger.info("Resolved {} excluded outlet place_id(s) for '{}'", len(ids), venue_name)
+    return ids
+
+
+def _outlet_is_excluded(outlet: dict, excluded_place_ids: set[str]) -> bool:
+    place_id = outlet.get("place_id")
+    return bool(place_id and str(place_id) in excluded_place_ids)
+
+
 async def _create_deals_for_post(
     session: AsyncSession,
     *,
@@ -116,16 +141,16 @@ async def _create_deals_for_post(
     post_lat,
     post_lng,
 ) -> list[Deal]:
-    outlets = await _resolve_outlet_locations(
+    outlets, allow_locationless = await _resolve_outlet_locations(
         deal_data,
         venue_name=venue_name,
         post_lat=post_lat,
         post_lng=post_lng,
     )
-    if not outlets:
+    if not outlets and not allow_locationless:
         return []
 
-    primary = outlets[0]
+    primary = outlets[0] if outlets else {}
     deal = _make_deal(
         title=title,
         venue_name=primary.get("venue_name") or venue_name,
@@ -175,13 +200,13 @@ async def reingest_deal_post(post: DealPost, session: AsyncSession) -> list[Deal
         return []
 
     title = (deal_data.get("title") or venue_name)[:500]
-    outlets = await _resolve_outlet_locations(
+    outlets, allow_locationless = await _resolve_outlet_locations(
         deal_data,
         venue_name=venue_name,
         post_lat=data.get("lat"),
         post_lng=data.get("lng"),
     )
-    if not outlets:
+    if not outlets and not allow_locationless:
         logger.warning("No resolvable location for reingested post {}, no deals created", post.shortcode)
         return []
 
@@ -191,7 +216,7 @@ async def reingest_deal_post(post: DealPost, session: AsyncSession) -> list[Deal
         )
     ).scalars().all()
 
-    primary = outlets[0]
+    primary = outlets[0] if outlets else {}
     if existing_deals:
         deal = existing_deals[0]
         deal.title = title[:500]
@@ -237,13 +262,14 @@ async def reingest_deal_post(post: DealPost, session: AsyncSession) -> list[Deal
 
 
 async def _resolve_outlet_locations(deal_data: dict, venue_name: str, post_lat, post_lng):
-    """Return a list of concrete outlet dicts (venue_name,address,lat,lng).
+    """Return (outlets, allow_locationless).
 
     Priority:
     1) explicit locations extracted by LLM (geocode each)
     2) all-outlets deal -> Places search
     3) fallback single location (post coords / geocode venue)
     """
+    excluded_place_ids = await _resolve_excluded_place_ids(deal_data, venue_name)
     explicit = [
         loc for loc in (deal_data.get("locations") or [])
         if isinstance(loc, dict) and (loc.get("venue_name") or loc.get("address"))
@@ -270,16 +296,16 @@ async def _resolve_outlet_locations(deal_data: dict, venue_name: str, post_lat, 
                 continue
             if _is_generic_sg_location(loc_address) and _is_suspicious_centroid(float(lat), float(lng)):
                 continue
-            outlets.append(
-                {
-                    "venue_name": loc_venue,
-                    "address": loc_address,
-                    "lat": float(lat),
-                    "lng": float(lng),
-                    "place_id": place_id,
-                }
-            )
-        return outlets
+            outlet = {
+                "venue_name": loc_venue,
+                "address": loc_address,
+                "lat": float(lat),
+                "lng": float(lng),
+                "place_id": place_id,
+            }
+            if not _outlet_is_excluded(outlet, excluded_place_ids):
+                outlets.append(outlet)
+        return outlets, False
 
     is_all_outlets = bool(deal_data.get("applies_to_all_outlets"))
     generic_address = _is_generic_sg_location(deal_data.get("address"))
@@ -291,7 +317,7 @@ async def _resolve_outlet_locations(deal_data: dict, venue_name: str, post_lat, 
         if query:
             places = await search_places_sg(f"{query} Singapore", max_results=200)
             if places:
-                return [
+                outlets = [
                     {
                         "venue_name": place["name"] or venue_name,
                         "address": place.get("address"),
@@ -301,23 +327,28 @@ async def _resolve_outlet_locations(deal_data: dict, venue_name: str, post_lat, 
                     }
                     for place in places
                 ]
+                outlets = [o for o in outlets if not _outlet_is_excluded(o, excluded_place_ids)]
+                return outlets, False
         if is_all_outlets:
             logger.warning(
-                "All-outlets deal for '{}' but place search returned no results; falling back to single location",
+                "All-outlets deal for '{}' but place search returned no results; skipping locations (deal will be saved without outlets)",
                 venue_name,
             )
+            return [], True
 
     # Fallback: single location from post coords or geocode
     lat, lng = post_lat, post_lng
     address = deal_data.get("address")
+    place = None
     if lat is None or lng is None or not address:
-        geolat, geolng, geocoded_address = await geocode_location(f"{venue_name}, Singapore")
-        if lat is None or lng is None:
-            lat, lng = geolat, geolng
-        if not address:
-            address = geocoded_address
+        place = await resolve_place(f"{venue_name}, Singapore")
+        if place:
+            if lat is None or lng is None:
+                lat, lng = place.get("lat"), place.get("lng")
+            if not address:
+                address = place.get("address")
     if lat is None or lng is None:
-        return []
+        return ([], True) if excluded_place_ids or is_all_outlets else ([], False)
     # Avoid storing the meaningless country-centroid for a generic address
     if _is_generic_sg_location(address) and _is_suspicious_centroid(float(lat), float(lng)):
         logger.warning(
@@ -325,8 +356,17 @@ async def _resolve_outlet_locations(deal_data: dict, venue_name: str, post_lat, 
             venue_name,
             address,
         )
-        return []
-    return [{"venue_name": venue_name, "address": address, "lat": float(lat), "lng": float(lng)}]
+        return ([], True) if excluded_place_ids or is_all_outlets else ([], False)
+    outlet = {
+        "venue_name": venue_name,
+        "address": address,
+        "lat": float(lat),
+        "lng": float(lng),
+        "place_id": (place or {}).get("place_id"),
+    }
+    if _outlet_is_excluded(outlet, excluded_place_ids):
+        return [], True
+    return [outlet], False
 
 
 async def ingest_source_posts(source: DealSource, session: AsyncSession, posts_limit: int = 10) -> list[Deal]:

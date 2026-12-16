@@ -13,17 +13,17 @@ def _is_suspicious_centroid(lat: float | None, lng: float | None) -> bool:
     return abs(lat - _SUSPICIOUS_CENTER[0]) < 0.02 and abs(lng - _SUSPICIOUS_CENTER[1]) < 0.02
 
 
-async def geocode_location(location_name: str) -> tuple[Optional[float], Optional[float], Optional[str]]:
-    """Resolve a location name to coordinates/address using Places API (New) Text Search."""
-    query = location_name.strip()
+async def resolve_place(location_name: str) -> dict | None:
+    """Resolve a location name to the top Places API (New) result."""
+    query = (location_name or "").strip()
     if not query:
-        return None, None, None
+        return None
     if "singapore" not in query.lower():
         query = f"{query}, Singapore"
     places = await search_places(query, limit=1)
     if not places:
         logger.warning("No place results for '{}'", location_name)
-        return None, None, None
+        return None
     place = places[0]
     logger.debug(
         "Resolved '{}' -> ({}, {}): {}",
@@ -32,6 +32,14 @@ async def geocode_location(location_name: str) -> tuple[Optional[float], Optiona
         place.get("lng"),
         place.get("address"),
     )
+    return place
+
+
+async def geocode_location(location_name: str) -> tuple[Optional[float], Optional[float], Optional[str]]:
+    """Resolve a location name to coordinates/address using Places API (New) Text Search."""
+    place = await resolve_place(location_name)
+    if not place:
+        return None, None, None
     return place.get("lat"), place.get("lng"), place.get("address")
 
 
