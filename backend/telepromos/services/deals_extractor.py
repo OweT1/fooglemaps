@@ -17,8 +17,9 @@ Return ONLY valid JSON with these fields:
 - "venue_name": the venue or brand where the deal is available (required if the caption advertises a deal)
 - "category": exactly one of "food", "skincare", "others", "new_openings"
 - "address": any location descriptor (street, mall, neighbourhood, area) mentioned
-- "locations": array of outlet/location objects when the caption names specific outlets/branches. Each object: {"venue_name": string|null, "address": string|null}. Use [] when not specified.
-- "applies_to_all_outlets": true only when the deal clearly applies to all outlets/branches islandwide (e.g. "all outlets", "all stores islandwide", "available at all Shake Shack outlets"), otherwise false
+- "locations": array of outlet/location objects where the promo is VALID / redeemable. Each object: {"venue_name": string|null, "address": string|null}. Use [] when not specified.
+- "excluded_locations": array of outlets explicitly excluded by the promo (e.g. "all outlets except Jewel", "not valid at Changi Airport"). Same object shape as locations. Use [] when none.
+- "applies_to_all_outlets": true when the deal clearly applies to all outlets/branches islandwide (e.g. "all outlets", "all stores islandwide"), including "all outlets except ..."; otherwise false
 - "outlet_search_query": when applies_to_all_outlets is true, a concise Google Maps place-search query to find outlets in Singapore (e.g. "Shake Shack Singapore"), otherwise null
 - "discount_text": the discount as written in the caption (e.g. "Buy 1 Get 1 Free")
 - "pct_off": integer 0-100 for a straight percentage discount if stated, otherwise null (BOGO and other non-percentage offers must be null)
@@ -32,6 +33,9 @@ Rules:
 - Use "new_openings" when the caption announces a newly opened venue or grand opening, even if it is a food or skincare venue.
 - Otherwise use "food" for eateries, cafes, restaurants, hawker stalls and edible products, "skincare" for beauty/skincare/cosmetics products, and "others" for everything else.
 - Prefer explicit dates stating the deal's validity; for "while stocks last" or no end date stated, keep valid_until null.
+- Only include outlets in `locations` when the promo is actually valid there.
+- If outlets are mentioned only as examples/highlights/special-item locations but the promo is broader, do NOT treat them as the only valid outlets; use applies_to_all_outlets/outlet_search_query instead.
+- Put "except/not valid at ..." outlets in `excluded_locations`, not `locations`.
 - If multiple specific outlets are listed, include each in locations and keep venue_name as the brand name.
 - Do NOT guess outlet addresses. Only include addresses/locations explicitly stated.
 
@@ -61,6 +65,7 @@ class ExtractedDeal(BaseModel):
     category: str | None = None
     address: str | None = None
     locations: list[ExtractedLocation] = Field(default_factory=list)
+    excluded_locations: list[ExtractedLocation] = Field(default_factory=list)
     applies_to_all_outlets: bool = False
     outlet_search_query: str | None = None
     discount_text: str | None = None

@@ -13,58 +13,45 @@ def _is_suspicious_centroid(lat: float | None, lng: float | None) -> bool:
     return abs(lat - _SUSPICIOUS_CENTER[0]) < 0.02 and abs(lng - _SUSPICIOUS_CENTER[1]) < 0.02
 
 
+async def resolve_place(location_name: str) -> dict | None:
+    """Resolve a location name to the top Places API (New) result."""
+    query = (location_name or "").strip()
+    if not query:
+        return None
+    if "singapore" not in query.lower():
+        query = f"{query}, Singapore"
+    places = await search_places(query, limit=1)
+    if not places:
+        logger.warning("No place results for '{}'", location_name)
+        return None
+    place = places[0]
+    logger.debug(
+        "Resolved '{}' -> ({}, {}): {}",
+        location_name,
+        place.get("lat"),
+        place.get("lng"),
+        place.get("address"),
+    )
+    return place
+
+
 async def geocode_location(location_name: str) -> tuple[Optional[float], Optional[float], Optional[str]]:
-    api_key = settings.google_maps_api_key
-    if not api_key:
-        logger.warning("GOOGLE_MAPS_API_KEY not set, skipping geocoding")
+    """Resolve a location name to coordinates/address using Places API (New) Text Search."""
+    place = await resolve_place(location_name)
+    if not place:
         return None, None, None
-
-    params = {
-        "address": location_name,
-        "key": api_key,
-        "region": "sg",
-        "components": "country:SG",
-    }
-
-    async with httpx.AsyncClient() as client:
-        try:
-            resp = await client.get(
-                "https://maps.googleapis.com/maps/api/geocode/json",
-                params=params,
-                timeout=10,
-            )
-            data = resp.json()
-        except Exception as e:
-            logger.error("Geocoding request failed for '{}': {}", location_name, e)
-            return None, None, None
-
-    if data.get("status") != "OK" or not data.get("results"):
-        logger.warning("Geocoding returned no results for '{}': {}", location_name, data.get("status"))
-        places = await search_places(f"{location_name}, Singapore", limit=1)
-        if places:
-            place = places[0]
-            logger.debug(
-                "Places fallback for '{}' -> ({}, {}): {}",
-                location_name,
-                place.get("lat"),
-                place.get("lng"),
-                place.get("address"),
-            )
-            return place.get("lat"), place.get("lng"), place.get("address")
-        return None, None, None
-
-    result = data["results"][0]
-    lat = result["geometry"]["location"]["lat"]
-    lng = result["geometry"]["location"]["lng"]
-    address = result.get("formatted_address")
-    logger.debug("Geocoded '{}' -> ({}, {}): {}", location_name, lat, lng, address)
-    return lat, lng, address
+    return place.get("lat"), place.get("lng"), place.get("address")
 
 
-async def search_places(query: str, limit: int = 20) -> list[dict]:
+async def search_places(
+    query: str,
+    limit: int = 20,
+    location_restriction: dict | None = None,
+) -> list[dict]:
     """Resolve a brand/outlet query to concrete Singapore places.
 
     Uses Places API (New) Text Search. Returns unique outlets with name/address/lat/lng.
+    Text Search returns at most 60 results (3 pages) per query.
     """
     api_key = settings.google_maps_api_key
     if not api_key:
@@ -82,6 +69,8 @@ async def search_places(query: str, limit: int = 20) -> list[dict]:
         "regionCode": "SG",
         "pageSize": min(20, max(1, limit)),
     }
+    if location_restriction:
+        body["locationRestriction"] = location_restriction
     results: list[dict] = []
     seen: set[str] = set()
 
@@ -133,12 +122,65 @@ async def search_places(query: str, limit: int = 20) -> list[dict]:
             next_token = data.get("nextPageToken")
             if not next_token or len(results) >= limit:
                 break
-            body = {
+            next_body: dict[str, object] = {
                 "textQuery": query,
                 "regionCode": "SG",
                 "pageSize": min(20, max(1, limit - len(results))),
                 "pageToken": next_token,
             }
+            if location_restriction:
+                next_body["locationRestriction"] = location_restriction
+            body = next_body
 
     logger.info("Place search '{}' -> {} outlets", query, len(results))
     return results
+
+
+def _rect(low_lat: float, low_lng: float, high_lat: float, high_lng: float) -> dict:
+    return {
+        "rectangle": {
+            "low": {"latitude": low_lat, "longitude": low_lng},
+            "high": {"latitude": high_lat, "longitude": high_lng},
+        }
+    }
+
+
+async def search_places_sg(query: str, max_results: int = 200) -> list[dict]:
+    """Search Singapore with grid fallback when a query hits the 60-result cap."""
+    # Broad query first (fast path for brands with <=60 outlets).
+    results = await search_places(query, limit=min(60, max_results))
+    if len(results) < 60 or max_results <= 60:
+        return results[:max_results]
+
+    logger.info("Place search '{}' hit 60-result cap; splitting Singapore grid", query)
+    seen = {r["place_id"] for r in results if r.get("place_id")}
+    # Singapore bounding box.
+    queue = [(1.130, 103.600, 1.470, 104.100, 0)]
+    while queue and len(results) < max_results:
+        low_lat, low_lng, high_lat, high_lng, depth = queue.pop(0)
+        rect = _rect(low_lat, low_lng, high_lat, high_lng)
+        batch = await search_places(query, limit=60, location_restriction=rect)
+        for item in batch:
+            place_id = item.get("place_id")
+            if not place_id or place_id in seen:
+                continue
+            seen.add(place_id)
+            results.append(item)
+            if len(results) >= max_results:
+                break
+        # If this cell is capped, subdivide (guard depth to avoid runaway calls).
+        if len(batch) >= 60 and depth < 3 and len(results) < max_results:
+            mid_lat = (low_lat + high_lat) / 2
+            mid_lng = (low_lng + high_lng) / 2
+            queue.extend(
+                [
+                    (low_lat, low_lng, mid_lat, mid_lng, depth + 1),
+                    (low_lat, mid_lng, mid_lat, high_lng, depth + 1),
+                    (mid_lat, low_lng, high_lat, mid_lng, depth + 1),
+                    (mid_lat, mid_lng, high_lat, high_lng, depth + 1),
+                ]
+            )
+
+    logger.info("Place search '{}' (grid) -> {} outlets", query, len(results))
+    return results[:max_results]
+
