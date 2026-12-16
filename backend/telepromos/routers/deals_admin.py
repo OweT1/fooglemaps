@@ -12,7 +12,7 @@ from sqlalchemy.orm import selectinload
 from commons.db import get_db_session
 from commons.logger import logger
 from telepromos.models import Deal, DealLocation, DealPost, DealSource
-from telepromos.schemas import AdminDealDetail, AdminDealRow, AdminSourceRow, DealUpdate, IngestionRequest, IngestionRunRow
+from telepromos.schemas import AdminDealDetail, AdminDealLocationRow, AdminDealRow, AdminSourceRow, DealUpdate, IngestionRequest, IngestionRunRow
 from telepromos.services import enqueue_ingestion_run, reingest_deal_post, sync_deal_sources_from_config
 from telepromos.telegram_auth import get_current_admin_user
 
