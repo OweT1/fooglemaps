@@ -13,6 +13,12 @@ def _is_suspicious_centroid(lat: float | None, lng: float | None) -> bool:
     return abs(lat - _SUSPICIOUS_CENTER[0]) < 0.02 and abs(lng - _SUSPICIOUS_CENTER[1]) < 0.02
 
 
+def is_in_singapore(lat: float | None, lng: float | None) -> bool:
+    if lat is None or lng is None:
+        return False
+    return 1.130 <= float(lat) <= 1.470 and 103.600 <= float(lng) <= 104.100
+
+
 async def resolve_place(location_name: str) -> dict | None:
     """Resolve a location name to the top Places API (New) result."""
     query = (location_name or "").strip()

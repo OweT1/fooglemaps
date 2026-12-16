@@ -34,26 +34,13 @@ async def list_deals(
         offset,
     )
 
-    stmt = select(*DEAL_FEATURE_COLUMNS).outerjoin(
-        DealLocation, DealLocation.deal_id == Deal.id
-    )
-
+    filters = []
     if active_only:
         from datetime import datetime, timezone
 
         now = datetime.now(timezone.utc)
-        stmt = stmt.where(
-            or_(
-                Deal.valid_until.is_(None),
-                Deal.valid_until >= now,
-            )
-        )
-        stmt = stmt.where(
-            or_(
-                Deal.valid_from.is_(None),
-                Deal.valid_from <= now,
-            )
-        )
+        filters.append(or_(Deal.valid_until.is_(None), Deal.valid_until >= now))
+        filters.append(or_(Deal.valid_from.is_(None), Deal.valid_from <= now))
 
     if bbox:
         parts = [float(p) for p in bbox.split(",")]
@@ -61,12 +48,23 @@ async def list_deals(
             raise HTTPException(status_code=400, detail="bbox must be minLng,minLat,maxLng,maxLat")
         min_lng, min_lat, max_lng, max_lat = parts
         envelope = geo_func.ST_MakeEnvelope(min_lng, min_lat, max_lng, max_lat, 4326)
-        stmt = stmt.where(geo_func.ST_Within(DEAL_LOCATION_GEOMETRY, envelope))
+        filters.append(geo_func.ST_Within(DEAL_LOCATION_GEOMETRY, envelope))
 
-    stmt = (
-        stmt.order_by(Deal.valid_until.asc().nullslast(), Deal.created_at.desc())
+    deal_ids = (
+        select(Deal.id)
+        .outerjoin(DealLocation, DealLocation.deal_id == Deal.id)
+        .where(*filters)
+        .group_by(Deal.id, Deal.valid_until, Deal.created_at)
+        .order_by(Deal.valid_until.asc().nullslast(), Deal.created_at.desc())
         .limit(limit)
         .offset(offset)
+    )
+
+    stmt = (
+        select(*DEAL_FEATURE_COLUMNS)
+        .outerjoin(DealLocation, DealLocation.deal_id == Deal.id)
+        .where(Deal.id.in_(deal_ids))
+        .order_by(Deal.valid_until.asc().nullslast(), Deal.created_at.desc(), DealLocation.created_at.asc())
     )
 
     result = await session.execute(stmt)

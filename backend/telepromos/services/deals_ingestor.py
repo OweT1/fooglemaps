@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from commons import settings
-from commons.geocoder import _is_suspicious_centroid, geocode_location, resolve_place, search_places_sg
+from commons.geocoder import _is_suspicious_centroid, geocode_location, is_in_singapore, resolve_place, search_places_sg
 from commons.instagram import get_instagram_client
 from commons.logger import logger
 from telepromos.models import Deal, DealLocation, DealPost, DealSource
@@ -233,15 +233,22 @@ async def reingest_deal_post(post: DealPost, session: AsyncSession) -> list[Deal
         # remove duplicate deal rows from old multi-deal model; keep canonical first
         for extra in existing_deals[1:]:
             await session.delete(extra)
-        # replace locations
-        existing_locs = (
-            await session.execute(select(DealLocation).where(DealLocation.deal_id == deal.id))
-        ).scalars().all()
-        for loc in existing_locs:
-            await session.delete(loc)
-        await session.flush()
-        for loc in _location_rows(deal, outlets):
-            session.add(loc)
+        # replace locations only when we have a resolved set; avoid wiping good data
+        if outlets:
+            existing_locs = (
+                await session.execute(select(DealLocation).where(DealLocation.deal_id == deal.id))
+            ).scalars().all()
+            for loc in existing_locs:
+                await session.delete(loc)
+            await session.flush()
+            for loc in _location_rows(deal, outlets):
+                session.add(loc)
+        elif not allow_locationless:
+            existing_locs = (
+                await session.execute(select(DealLocation).where(DealLocation.deal_id == deal.id))
+            ).scalars().all()
+            for loc in existing_locs:
+                await session.delete(loc)
         return [deal]
 
     # No existing deal (legacy edge case): create one.
@@ -303,6 +310,9 @@ async def _resolve_outlet_locations(deal_data: dict, venue_name: str, post_lat, 
                 "lng": float(lng),
                 "place_id": place_id,
             }
+            if not is_in_singapore(outlet["lat"], outlet["lng"]):
+                logger.info("Skipping non-SG outlet for '{}': {}", venue_name, loc_address)
+                continue
             if not _outlet_is_excluded(outlet, excluded_place_ids):
                 outlets.append(outlet)
         return outlets, False
@@ -326,6 +336,7 @@ async def _resolve_outlet_locations(deal_data: dict, venue_name: str, post_lat, 
                         "place_id": place.get("place_id"),
                     }
                     for place in places
+                    if is_in_singapore(place.get("lat"), place.get("lng"))
                 ]
                 outlets = [o for o in outlets if not _outlet_is_excluded(o, excluded_place_ids)]
                 return outlets, False
@@ -364,6 +375,9 @@ async def _resolve_outlet_locations(deal_data: dict, venue_name: str, post_lat, 
         "lng": float(lng),
         "place_id": (place or {}).get("place_id"),
     }
+    if not is_in_singapore(outlet["lat"], outlet["lng"]):
+        logger.info("Skipping non-SG fallback location for '{}': {}", venue_name, address)
+        return ([], True) if excluded_place_ids or is_all_outlets else ([], False)
     if _outlet_is_excluded(outlet, excluded_place_ids):
         return [], True
     return [outlet], False
