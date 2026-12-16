@@ -14,51 +14,25 @@ def _is_suspicious_centroid(lat: float | None, lng: float | None) -> bool:
 
 
 async def geocode_location(location_name: str) -> tuple[Optional[float], Optional[float], Optional[str]]:
-    api_key = settings.google_maps_api_key
-    if not api_key:
-        logger.warning("GOOGLE_MAPS_API_KEY not set, skipping geocoding")
+    """Resolve a location name to coordinates/address using Places API (New) Text Search."""
+    query = location_name.strip()
+    if not query:
         return None, None, None
-
-    params = {
-        "address": location_name,
-        "key": api_key,
-        "region": "sg",
-        "components": "country:SG",
-    }
-
-    async with httpx.AsyncClient() as client:
-        try:
-            resp = await client.get(
-                "https://maps.googleapis.com/maps/api/geocode/json",
-                params=params,
-                timeout=10,
-            )
-            data = resp.json()
-        except Exception as e:
-            logger.error("Geocoding request failed for '{}': {}", location_name, e)
-            return None, None, None
-
-    if data.get("status") != "OK" or not data.get("results"):
-        logger.warning("Geocoding returned no results for '{}': {}", location_name, data.get("status"))
-        places = await search_places(f"{location_name}, Singapore", limit=1)
-        if places:
-            place = places[0]
-            logger.debug(
-                "Places fallback for '{}' -> ({}, {}): {}",
-                location_name,
-                place.get("lat"),
-                place.get("lng"),
-                place.get("address"),
-            )
-            return place.get("lat"), place.get("lng"), place.get("address")
+    if "singapore" not in query.lower():
+        query = f"{query}, Singapore"
+    places = await search_places(query, limit=1)
+    if not places:
+        logger.warning("No place results for '{}'", location_name)
         return None, None, None
-
-    result = data["results"][0]
-    lat = result["geometry"]["location"]["lat"]
-    lng = result["geometry"]["location"]["lng"]
-    address = result.get("formatted_address")
-    logger.debug("Geocoded '{}' -> ({}, {}): {}", location_name, lat, lng, address)
-    return lat, lng, address
+    place = places[0]
+    logger.debug(
+        "Resolved '{}' -> ({}, {}): {}",
+        location_name,
+        place.get("lat"),
+        place.get("lng"),
+        place.get("address"),
+    )
+    return place.get("lat"), place.get("lng"), place.get("address")
 
 
 async def search_places(
