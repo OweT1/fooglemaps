@@ -32,6 +32,17 @@ export function isDealActive(deal) {
   return dealStatus(deal) === "active";
 }
 
+export function isInSingapore(lat, lng) {
+  if (lat == null || lng == null) return false;
+  return lat >= 1.13 && lat <= 1.47 && lng >= 103.6 && lng <= 104.1;
+}
+
+export function mentionsMalaysia(deal) {
+  return [deal?.address, deal?.location_address].some((value) =>
+    String(value || "").toLowerCase().includes("malaysia"),
+  );
+}
+
 export function startsIn(deal) {
   if (!deal.valid_from) return null;
   const diff = new Date(deal.valid_from).getTime() - Date.now();

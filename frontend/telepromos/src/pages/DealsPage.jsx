@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useDeals } from "../context/DealsContext";
 import DealCard from "../components/DealCard";
 import CenteredMessage from "../components/CenteredMessage";
-import { DEAL_CATEGORIES, categoryMeta, dealStatus, dedupeDealsById, sortDeals } from "../utils/deal";
+import { DEAL_CATEGORIES, categoryMeta, dealStatus, dedupeDealsById, isInSingapore, mentionsMalaysia, sortDeals } from "../utils/deal";
 
 const FILTERS = [
   { key: "active", label: "Active" },
@@ -33,10 +33,20 @@ export default function DealsPage() {
   const sorts = SORTS[filter];
   const effectiveOrdering = sorts.some((s) => s.key === ordering) ? ordering : sorts[0].key;
 
+  const sgDeals = useMemo(
+    () =>
+      deals.filter(
+        (deal) =>
+          !mentionsMalaysia(deal) &&
+          (deal.lat == null || deal.lng == null || isInSingapore(deal.lat, deal.lng)),
+      ),
+    [deals],
+  );
+
   const visible = useMemo(() => {
-    const filtered = dedupeDealsById(deals).filter((deal) => dealStatus(deal) === filter);
+    const filtered = dedupeDealsById(sgDeals).filter((deal) => dealStatus(deal) === filter);
     return sortDeals(filtered, effectiveOrdering);
-  }, [deals, filter, effectiveOrdering]);
+  }, [sgDeals, filter, effectiveOrdering]);
 
   const sections = useMemo(
     () =>
@@ -47,10 +57,17 @@ export default function DealsPage() {
     [visible],
   );
 
-  const activeCount = useMemo(
-    () => deals.filter((deal) => dealStatus(deal) === "active").length,
-    [deals],
-  );
+  const summaryCounts = useMemo(() => {
+    const visibleIds = new Set(visible.map((deal) => String(deal.id)));
+    const outletCount = sgDeals.filter(
+      (deal) =>
+        visibleIds.has(String(deal.id)) &&
+        deal.lat != null &&
+        deal.lng != null &&
+        isInSingapore(deal.lat, deal.lng),
+    ).length;
+    return { deals: visibleIds.size, outlets: outletCount };
+  }, [sgDeals, visible]);
 
   return (
     <div className="deals-page px-4 pt-4 pb-6">
@@ -64,7 +81,9 @@ export default function DealsPage() {
           </h1>
         </div>
         {!loading ? (
-          <span className="active-count-pill">{activeCount} active</span>
+          <span className="active-count-pill">
+            {summaryCounts.deals} deals across {summaryCounts.outlets} outlets
+          </span>
         ) : null}
       </header>
 
