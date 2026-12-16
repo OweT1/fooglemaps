@@ -84,6 +84,23 @@ class DealListRow(BaseModel):
     source_post_id: Optional[str] = None
 
 
+class DealLocationUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: Optional[str] = None
+    venue_name: Optional[str] = None
+    address: Optional[str] = None
+    lat: Optional[float] = Field(default=None, ge=-90, le=90)
+    lng: Optional[float] = Field(default=None, ge=-180, le=180)
+
+    @model_validator(mode="after")
+    def validate_paired_fields(self) -> "DealLocationUpdate":
+        data = self.model_dump(exclude_unset=True)
+        if ("lat" in data) != ("lng" in data):
+            raise ValueError("lat and lng must be provided together for each location")
+        return self
+
+
 class DealUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -94,6 +111,7 @@ class DealUpdate(BaseModel):
     address: Optional[str] = None
     lat: Optional[float] = Field(default=None, ge=-90, le=90)
     lng: Optional[float] = Field(default=None, ge=-180, le=180)
+    locations: Optional[list[DealLocationUpdate]] = None
     discount_text: Optional[str] = None
     pct_off: Optional[int] = Field(default=None, ge=0, le=100)
     valid_from: Optional[datetime] = None

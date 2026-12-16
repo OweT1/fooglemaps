@@ -9,6 +9,13 @@ import { DEAL_CATEGORIES } from "../utils/deal";
 const inputClass =
   "mt-1 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-content placeholder:text-content-muted";
 
+let locationKeyCounter = 0;
+
+function nextLocationKey() {
+  locationKeyCounter += 1;
+  return `new-location-${locationKeyCounter}`;
+}
+
 function pad(value) {
   return String(value).padStart(2, "0");
 }
@@ -29,7 +36,23 @@ function fromInputValue(value) {
   return date.toISOString();
 }
 
+function locationToForm(loc, deal) {
+  return {
+    key: loc?.id ? `location-${loc.id}` : nextLocationKey(),
+    id: loc?.id ?? "",
+    venue_name: loc?.venue_name ?? deal?.venue_name ?? "",
+    address: loc?.address ?? "",
+    lat: loc?.lat == null ? "" : String(loc.lat),
+    lng: loc?.lng == null ? "" : String(loc.lng),
+  };
+}
+
 function toForm(deal) {
+  const locations = Array.isArray(deal.locations) && deal.locations.length
+    ? deal.locations.map((loc) => locationToForm(loc, deal))
+    : deal.address || deal.lat != null || deal.lng != null
+      ? [locationToForm(null, deal)]
+      : [];
   return {
     title: deal.title ?? "",
     description: deal.description ?? "",
@@ -37,9 +60,7 @@ function toForm(deal) {
     category: DEAL_CATEGORIES.some((item) => item.key === deal.category)
       ? deal.category
       : "others",
-    address: deal.address ?? "",
-    lat: deal.lat == null ? "" : String(deal.lat),
-    lng: deal.lng == null ? "" : String(deal.lng),
+    locations,
     discount_text: deal.discount_text ?? "",
     pct_off: deal.pct_off == null ? "" : String(deal.pct_off),
     valid_from: toInputValue(deal.valid_from),
@@ -113,6 +134,32 @@ export default function AdminDealEditPage() {
     setMessage(null);
   }
 
+  function setLocationField(index, key, value) {
+    setForm((prev) => ({
+      ...prev,
+      locations: prev.locations.map((loc, locIndex) =>
+        locIndex === index ? { ...loc, [key]: value } : loc,
+      ),
+    }));
+    setMessage(null);
+  }
+
+  function addLocation() {
+    setForm((prev) => ({
+      ...prev,
+      locations: [...prev.locations, locationToForm(null, deal)],
+    }));
+    setMessage(null);
+  }
+
+  function removeLocation(index) {
+    setForm((prev) => ({
+      ...prev,
+      locations: prev.locations.filter((_, locIndex) => locIndex !== index),
+    }));
+    setMessage(null);
+  }
+
   function buildPayload() {
     const title = form.title.trim();
     const venueName = form.venue_name.trim();
@@ -130,43 +177,53 @@ export default function AdminDealEditPage() {
       }
     }
 
-    const latFilled = form.lat !== "";
-    const lngFilled = form.lng !== "";
-    const hadCoordinates = deal.lat != null || deal.lng != null;
+    const locations = [];
+    for (const [index, loc] of form.locations.entries()) {
+      const locVenue = (loc.venue_name || "").trim();
+      const address = (loc.address || "").trim() || null;
+      const latFilled = loc.lat !== "";
+      const lngFilled = loc.lng !== "";
+      if (latFilled !== lngFilled) {
+        setError(`Location ${index + 1}: enter both latitude and longitude, or leave both blank`);
+        return null;
+      }
+      let lat = null;
+      let lng = null;
+      if (latFilled) {
+        lat = Number(loc.lat);
+        lng = Number(loc.lng);
+        if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
+          setError(`Location ${index + 1}: latitude must be between -90 and 90`);
+          return null;
+        }
+        if (!Number.isFinite(lng) || lng < -180 || lng > 180) {
+          setError(`Location ${index + 1}: longitude must be between -180 and 180`);
+          return null;
+        }
+      }
+      if (!locVenue && !address && !latFilled) continue;
+      const normalized = {
+        venue_name: locVenue || form.venue_name,
+        address,
+        lat,
+        lng,
+      };
+      if (loc.id) normalized.id = loc.id;
+      locations.push(normalized);
+    }
+
     const payload = {
       title,
       venue_name: venueName,
       category: form.category,
       description: form.description.trim() || null,
-      address: form.address.trim() || null,
       discount_text: form.discount_text.trim() || null,
       pct_off: pctOff,
       valid_from: fromInputValue(form.valid_from),
       valid_until: fromInputValue(form.valid_until),
       terms: form.terms.trim() || null,
+      locations,
     };
-
-    if (latFilled || lngFilled) {
-      if (!latFilled || !lngFilled) {
-        setError("Enter both latitude and longitude, or leave both blank");
-        return null;
-      }
-      const lat = Number(form.lat);
-      const lng = Number(form.lng);
-      if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
-        setError("Latitude must be between -90 and 90");
-        return null;
-      }
-      if (!Number.isFinite(lng) || lng < -180 || lng > 180) {
-        setError("Longitude must be between -180 and 180");
-        return null;
-      }
-      payload.lat = lat;
-      payload.lng = lng;
-    } else if (hadCoordinates) {
-      payload.lat = null;
-      payload.lng = null;
-    }
 
     if (payload.valid_from && payload.valid_until && payload.valid_from > payload.valid_until) {
       setError("Valid from must be before valid until");
@@ -189,8 +246,13 @@ export default function AdminDealEditPage() {
         const updated = {
           ...deal,
           ...payload,
-          lat: "lat" in payload ? payload.lat : deal.lat,
-          lng: "lng" in payload ? payload.lng : deal.lng,
+          address:
+            payload.locations.length > 1
+              ? "Multiple Locations"
+              : payload.locations[0]?.address ?? null,
+          lat: payload.locations[0]?.lat ?? null,
+          lng: payload.locations[0]?.lng ?? null,
+          location_count: payload.locations.length,
           updated_at: new Date().toISOString(),
         };
         setDeal(updated);
@@ -277,13 +339,6 @@ export default function AdminDealEditPage() {
                 onChange={(event) => setField("description", event.target.value)}
               />
             </Field>
-            <Field label="Address">
-              <input
-                className={inputClass}
-                value={form.address}
-                onChange={(event) => setField("address", event.target.value)}
-              />
-            </Field>
           </div>
         </section>
 
@@ -348,36 +403,103 @@ export default function AdminDealEditPage() {
         </section>
 
         <section className="rounded-lg border border-border bg-card p-4">
-          <h2 className="text-xs font-bold uppercase tracking-wide text-content-muted">
-            Coordinates
-          </h2>
-          <div className="mt-3 flex flex-col gap-3">
-            <Field label="Latitude">
-              <input
-                type="number"
-                className={inputClass}
-                value={form.lat}
-                onChange={(event) => setField("lat", event.target.value)}
-                min={-90}
-                max={90}
-                step="any"
-              />
-            </Field>
-            <Field label="Longitude">
-              <input
-                type="number"
-                className={inputClass}
-                value={form.lng}
-                onChange={(event) => setField("lng", event.target.value)}
-                min={-180}
-                max={180}
-                step="any"
-              />
-            </Field>
-            <p className="text-[11px] text-content-muted">
-              Leave both blank to clear the map location.
-            </p>
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-xs font-bold uppercase tracking-wide text-content-muted">
+                Locations / outlets
+              </h2>
+              <p className="mt-1 text-[11px] text-content-muted">
+                {form.locations.length} location{form.locations.length === 1 ? "" : "s"} on the map
+              </p>
+            </div>
+            <button
+              type="button"
+              className="shrink-0 rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-content-secondary"
+              onClick={addLocation}
+            >
+              Add location
+            </button>
           </div>
+
+          {form.locations.length === 0 ? (
+            <p className="mt-3 rounded-md border border-dashed border-border px-3 py-4 text-center text-xs text-content-muted">
+              No locations yet. Deals without coordinates appear in the “no location” list.
+            </p>
+          ) : (
+            <div className="mt-3 flex flex-col gap-3">
+              {form.locations.map((loc, index) => (
+                <div
+                  key={loc.key}
+                  className="rounded-md border border-border bg-surface p-3"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-[11px] font-bold uppercase tracking-wide text-content-muted">
+                      Location {index + 1}
+                    </span>
+                    <button
+                      type="button"
+                      className="text-[11px] font-medium text-danger"
+                      onClick={() => removeLocation(index)}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                  <div className="mt-3 flex flex-col gap-3">
+                    <Field label="Venue name">
+                      <input
+                        className={inputClass}
+                        value={loc.venue_name}
+                        onChange={(event) =>
+                          setLocationField(index, "venue_name", event.target.value)
+                        }
+                        maxLength={500}
+                      />
+                    </Field>
+                    <Field label="Address">
+                      <input
+                        className={inputClass}
+                        value={loc.address}
+                        onChange={(event) =>
+                          setLocationField(index, "address", event.target.value)
+                        }
+                      />
+                    </Field>
+                    <div className="grid grid-cols-2 gap-3">
+                      <Field label="Latitude">
+                        <input
+                          type="number"
+                          className={inputClass}
+                          value={loc.lat}
+                          onChange={(event) =>
+                            setLocationField(index, "lat", event.target.value)
+                          }
+                          min={-90}
+                          max={90}
+                          step="any"
+                        />
+                      </Field>
+                      <Field label="Longitude">
+                        <input
+                          type="number"
+                          className={inputClass}
+                          value={loc.lng}
+                          onChange={(event) =>
+                            setLocationField(index, "lng", event.target.value)
+                          }
+                          min={-180}
+                          max={180}
+                          step="any"
+                        />
+                      </Field>
+                    </div>
+                    <p className="text-[11px] text-content-muted">
+                      Leave both coordinates blank for a no-location outlet.
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </section>
 
         <section className="rounded-lg border border-border bg-card p-4">

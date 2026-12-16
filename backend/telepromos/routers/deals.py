@@ -34,7 +34,9 @@ async def list_deals(
         offset,
     )
 
-    stmt = select(*DEAL_FEATURE_COLUMNS).join(DealLocation, DealLocation.deal_id == Deal.id)
+    stmt = select(*DEAL_FEATURE_COLUMNS).outerjoin(
+        DealLocation, DealLocation.deal_id == Deal.id
+    )
 
     if active_only:
         from datetime import datetime, timezone

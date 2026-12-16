@@ -253,15 +253,30 @@ async def _resolve_outlet_locations(deal_data: dict, venue_name: str, post_lat, 
         for loc in explicit:
             loc_venue = (loc.get("venue_name") or venue_name or "").strip() or venue_name
             loc_address = (loc.get("address") or "").strip() or None
-            lat, lng, geocoded_address = await geocode_location(
-                f"{loc_venue}, {loc_address or 'Singapore'}"
-            )
+            lat = loc.get("lat")
+            lng = loc.get("lng")
+            place_id = loc.get("place_id")
+            if lat is None or lng is None or not loc_address:
+                geolat, geolng, geocoded_address = await geocode_location(
+                    f"{loc_venue}, {loc_address or 'Singapore'}"
+                )
+                if lat is None or lng is None:
+                    if _is_suspicious_centroid(geolat, geolng):
+                        continue
+                    lat, lng = geolat, geolng
+                if not loc_address:
+                    loc_address = geocoded_address
+            if lat is None or lng is None:
+                continue
+            if _is_generic_sg_location(loc_address) and _is_suspicious_centroid(float(lat), float(lng)):
+                continue
             outlets.append(
                 {
                     "venue_name": loc_venue,
-                    "address": loc_address or geocoded_address,
-                    "lat": lat,
-                    "lng": lng,
+                    "address": loc_address,
+                    "lat": float(lat),
+                    "lng": float(lng),
+                    "place_id": place_id,
                 }
             )
         return outlets
@@ -282,6 +297,7 @@ async def _resolve_outlet_locations(deal_data: dict, venue_name: str, post_lat, 
                         "address": place.get("address"),
                         "lat": place.get("lat"),
                         "lng": place.get("lng"),
+                        "place_id": place.get("place_id"),
                     }
                     for place in places
                 ]
@@ -294,19 +310,23 @@ async def _resolve_outlet_locations(deal_data: dict, venue_name: str, post_lat, 
     # Fallback: single location from post coords or geocode
     lat, lng = post_lat, post_lng
     address = deal_data.get("address")
-    if lat is None or lng is None:
-        lat, lng, geocoded_address = await geocode_location(f"{venue_name}, Singapore")
+    if lat is None or lng is None or not address:
+        geolat, geolng, geocoded_address = await geocode_location(f"{venue_name}, Singapore")
+        if lat is None or lng is None:
+            lat, lng = geolat, geolng
         if not address:
             address = geocoded_address
+    if lat is None or lng is None:
+        return []
     # Avoid storing the meaningless country-centroid for a generic address
-    if _is_generic_sg_location(address) and _is_suspicious_centroid(lat, lng):
+    if _is_generic_sg_location(address) and _is_suspicious_centroid(float(lat), float(lng)):
         logger.warning(
             "Skipping generic centroid location for '{}' (address='{}')",
             venue_name,
             address,
         )
         return []
-    return [{"venue_name": venue_name, "address": address, "lat": lat, "lng": lng}]
+    return [{"venue_name": venue_name, "address": address, "lat": float(lat), "lng": float(lng)}]
 
 
 async def ingest_source_posts(source: DealSource, session: AsyncSession, posts_limit: int = 10) -> list[Deal]:
