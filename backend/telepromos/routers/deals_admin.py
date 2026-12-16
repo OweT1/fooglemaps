@@ -261,6 +261,9 @@ async def update_admin_deal(
             loc.address = address
 
     for key, value in values.items():
+        if key == "address":
+            # stored on deal_locations
+            continue
         setattr(deal, key, value)
 
     await session.commit()
