@@ -159,7 +159,7 @@ _openapi_url = f"{_docs_prefix}/openapi.json" if _serve_api_docs else None
 
 app = FastAPI(
     title="TelePromos API",
-    version="0.5.2",
+    version="0.6.0",
     lifespan=lifespan,
     docs_url=_docs_url,
     redoc_url=_redoc_url,
