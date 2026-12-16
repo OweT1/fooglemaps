@@ -1,5 +1,5 @@
 import { Component, useEffect, useMemo, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { MapContainer, TileLayer, Marker, useMap } from "react-leaflet";
 import MarkerClusterGroupDefault from "react-leaflet-cluster";
 import L from "leaflet";
@@ -8,7 +8,6 @@ import { useDeals } from "../context/DealsContext";
 import { useBookmarks } from "../context/BookmarksContext";
 import CenteredMessage from "../components/CenteredMessage";
 import BookmarkButton from "../components/BookmarkButton";
-import DealCard from "../components/DealCard";
 import {
   DEAL_CATEGORIES,
   categoryMeta,
@@ -293,8 +292,7 @@ function NoLocationSheet({ deals, onClose }) {
             Deals without a location
           </h3>
           <p className="mt-0.5 text-[11px] text-content-muted">
-            {deals.length} deal{deals.length === 1 ? "" : "s"} not shown on the
-            map.
+            {deals.length} deal{deals.length === 1 ? "" : "s"} not shown on the map
           </p>
         </div>
         <button
@@ -306,11 +304,11 @@ function NoLocationSheet({ deals, onClose }) {
           ✕
         </button>
       </div>
-      <div className="mt-3 flex max-h-[45vh] flex-col gap-2 overflow-y-auto overscroll-contain pr-0.5">
+      <div className="mt-3 flex max-h-[45vh] flex-col overflow-y-auto overscroll-contain">
         {deals.length > 0 ? (
-          deals.map((deal) => <DealCard key={deal.id} deal={deal} />)
+          deals.map((deal) => <NoLocationRow key={deal.id} deal={deal} />)
         ) : (
-          <p className="py-4 text-center text-xs text-content-muted">
+          <p className="py-6 text-center text-xs text-content-muted">
             No deals without a location match this filter.
           </p>
         )}
@@ -319,11 +317,37 @@ function NoLocationSheet({ deals, onClose }) {
   );
 }
 
+function NoLocationRow({ deal }) {
+  const category = categoryMeta(deal);
+  const status = statusMeta(deal);
+  const accent = `var(${category.color})`;
+  return (
+    <Link
+      to={`/deal/${deal.id}`}
+      className="flex items-center gap-3 border-b border-border py-3 last:border-b-0"
+    >
+      <span
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-sm"
+        style={{ background: `color-mix(in srgb, ${accent} 14%, transparent)`, color: accent }}
+      >
+        {category.icon}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-semibold text-content">{deal.title}</p>
+        <p className="mt-0.5 truncate text-xs text-content-secondary">{deal.venue_name}</p>
+      </div>
+      <span className="status-pill shrink-0" style={{ color: status.color, background: status.soft }}>
+        {status.label}
+      </span>
+    </Link>
+  );
+}
+
 export default function MapPage() {
   const { deals, loading } = useDeals();
   const { ids } = useBookmarks();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [filter, setFilter] = useState("all"); // all | active | upcoming
+  const [filter, setFilter] = useState("active"); // active | all
   const [bookmarkedOnly, setBookmarkedOnly] = useState(false);
   const [selectedCategories, setSelectedCategories] = useState(
     () => new Set(DEAL_CATEGORIES.map((c) => c.key)),
@@ -524,46 +548,40 @@ export default function MapPage() {
             <div className="map-overlay absolute left-3 right-3 top-3 z-[500]">
               <div className="map-panel rounded-xl border border-border bg-card p-2 shadow-md">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex gap-1">
-                    {[
-                      ["all", "All"],
-                      ["active", "Active"],
-                      ["upcoming", "Upcoming"],
-                    ].map(([key, label]) => (
-                      <button
-                        key={key}
-                        type="button"
-                        className={`sort-button ${filter === key ? "active" : ""}`}
-                        onClick={() => setFilter(key)}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
                     <button
                       type="button"
-                      className={`sort-button ${bookmarkedOnly ? "active" : ""}`}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-bold shadow-md transition-colors ${
+                        bookmarkedOnly
+                          ? "border-primary bg-primary text-primary-on"
+                          : "border-primary/25 bg-card text-content"
+                      }`}
                       aria-pressed={bookmarkedOnly}
                       onClick={() => setBookmarkedOnly((v) => !v)}
+                      aria-label={bookmarkedOnly ? "Show all deals" : "Show saved deals"}
                     >
-                      Bookmarked
+                      <svg className={`h-3.5 w-3.5 ${bookmarkedOnly ? "" : "text-primary"}`} viewBox="0 0 24 24" fill={bookmarkedOnly ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M17.593 3.322c1.1.128 1.907 1.077 1.907 2.185V21L12 17.25 4.5 21V5.507c0-1.108.806-2.057 1.907-2.185a48.507 48.507 0 0 1 11.186 0Z" />
+                      </svg>
+                      <span>Saved</span>
                     </button>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
                     <button
                       type="button"
-                      className="text-[11px] font-semibold text-primary"
+                      className="inline-flex items-center rounded-lg border border-border bg-card px-3 py-2 text-xs font-bold text-content shadow-md"
                       onClick={() => setFitToken((n) => n + 1)}
                     >
                       Fit
                     </button>
                     <button
                       type="button"
-                      className="text-[11px] font-semibold text-primary"
+                      className="inline-flex items-center rounded-lg border border-border bg-card px-3 py-2 text-xs font-bold text-content shadow-md"
                       onClick={locateMe}
                     >
-                      {locating ? "..." : "Near me"}
+                      {locating ? "Locating..." : "Near me"}
                     </button>
-                    <span className="text-[11px] font-semibold text-content-muted">
+                    <span className="ml-1 min-w-5 text-right text-xs font-bold text-content-muted">
                       {visibleDeals.length}
                     </span>
                   </div>
