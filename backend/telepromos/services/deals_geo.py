@@ -1,5 +1,5 @@
 from geoalchemy2 import Geometry, functions as geo_func
-from sqlalchemy import cast
+from sqlalchemy import cast, func
 
 from telepromos.models import Deal, DealLocation
 from telepromos.schemas import GeoJSONFeature, GeoJSONGeometry
@@ -24,6 +24,7 @@ DEAL_FEATURE_COLUMNS = (
     Deal.valid_from,
     Deal.valid_until,
     Deal.source_post_id,
+    func.count(DealLocation.id).over(partition_by=Deal.id).label("location_count"),
 )
 
 
@@ -33,6 +34,8 @@ def deal_feature_from_row(row, extra_properties: dict | None = None) -> GeoJSONF
         if row.lat is not None and row.lng is not None
         else None
     )
+    location_count = int(getattr(row, "location_count", 1) or 1)
+    display_address = "Multiple Locations" if location_count > 1 else row.address
     properties = {
         "id": str(row.deal_id),
         "deal_id": str(row.deal_id),
@@ -40,7 +43,9 @@ def deal_feature_from_row(row, extra_properties: dict | None = None) -> GeoJSONF
         "title": row.title,
         "venue_name": row.venue_name,
         "category": row.category or "others",
-        "address": row.address,
+        "address": display_address,
+        "location_address": row.address,
+        "location_count": location_count,
         "discount_text": row.discount_text,
         "pct_off": row.pct_off,
         "valid_from": row.valid_from.isoformat() if row.valid_from else None,

@@ -32,11 +32,8 @@ export default function DealDetailPage() {
           ? getDeal(id)
           : await apiFetch(`/deals/${id}`);
         if (cancelled) return;
-        if (!data) {
-          setError("Deal not found");
-        } else {
-          setDeal(data);
-        }
+        if (!data) setError("Deal not found");
+        else setDeal(data);
       } catch (e) {
         if (!cancelled) setError(e.message);
       } finally {
@@ -69,6 +66,7 @@ export default function DealDetailPage() {
   const tint = status === "active" ? "--color-success" : "--color-primary";
   const mappableLocations = (deal.locations || []).filter((loc) => loc.lat != null && loc.lng != null);
   const hasMappableLocation = mappableLocations.length > 0 || (deal.lat != null && deal.lng != null);
+  const totalLocationCount = deal.locations?.length || (hasMappableLocation ? 1 : 0);
 
   return (
     <div className="px-4 pt-4 pb-8">
@@ -84,7 +82,9 @@ export default function DealDetailPage() {
         <div className="flex-1 min-w-0">
           <h1 className="text-lg font-bold text-content leading-snug">{deal.title}</h1>
           <p className="mt-0.5 text-sm text-content-secondary">{deal.venue_name}</p>
-          {!deal.locations?.length && deal.address ? (
+          {totalLocationCount > 1 ? (
+            <p className="text-xs text-content-muted">Multiple Locations</p>
+          ) : deal.address ? (
             <p className="text-xs text-content-muted">{deal.address}</p>
           ) : null}
         </div>
@@ -104,14 +104,12 @@ export default function DealDetailPage() {
         >
           {statusLabel}
         </span>
-        {hasMappableLocation ? (
-          <Link
-            to={`/?deal=${encodeURIComponent(deal.id)}`}
-            className="inline-flex items-center rounded-md border border-border bg-surface px-2.5 py-1 text-xs font-medium text-content-secondary"
-          >
-            {mappableLocations.length > 1 ? "Show outlets on map" : "Show on map"}
-          </Link>
-        ) : null}
+        <Link
+          to={`/map?deal=${encodeURIComponent(deal.id)}`}
+          className="inline-flex items-center rounded-md border border-border bg-surface px-2.5 py-1 text-xs font-medium text-content-secondary"
+        >
+          {totalLocationCount > 1 ? "Show outlets on map" : "Show on map"}
+        </Link>
       </div>
 
       {deal.description ? (
@@ -127,7 +125,7 @@ export default function DealDetailPage() {
               Outlets ({deal.locations.length})
             </h2>
             <Link
-              to={`/?deal=${encodeURIComponent(deal.id)}`}
+              to={`/map?deal=${encodeURIComponent(deal.id)}`}
               className="text-xs font-medium text-primary"
             >
               Show all on map
@@ -137,7 +135,7 @@ export default function DealDetailPage() {
             {deal.locations.map((loc) => (
               <Link
                 key={loc.id || `${loc.lat}-${loc.lng}-${loc.address}`}
-                to={`/?deal=${encodeURIComponent(deal.id)}${loc.id ? `&loc=${encodeURIComponent(loc.id)}` : ""}`}
+                to={`/map?deal=${encodeURIComponent(deal.id)}${loc.id ? `&loc=${encodeURIComponent(loc.id)}` : ""}`}
                 className="rounded-lg border border-border bg-card px-3 py-2.5"
               >
                 <p className="text-sm font-medium text-content">{loc.venue_name || deal.venue_name}</p>

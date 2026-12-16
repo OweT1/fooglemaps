@@ -128,18 +128,7 @@ async def get_deal(deal_id: str, session: AsyncSession = Depends(get_db_session)
     lat = locations[0].lat if locations else None
     lng = locations[0].lng if locations else None
     venue_name = locations[0].venue_name or deal.venue_name if locations else deal.venue_name
-    address = locations[0].address or deal.address if locations else deal.address
-
-    # fallback to legacy deal geom if no location rows (pre-migration rows)
-    if not locations and deal.geom:
-        coord_result = await session.execute(
-            select(
-                geo_func.ST_Y(cast(Deal.geom, Geometry(geometry_type="POINT", srid=4326, spatial_index=False))).label("lat"),
-                geo_func.ST_X(cast(Deal.geom, Geometry(geometry_type="POINT", srid=4326, spatial_index=False))).label("lng"),
-            ).where(Deal.id == deal.id)
-        )
-        coord_row = coord_result.one()
-        lng, lat = float(coord_row.lng), float(coord_row.lat)
+    address = ("Multiple Locations" if len(locations) > 1 else locations[0].address) if locations else None
 
     return DealDetail(
         id=str(deal.id),

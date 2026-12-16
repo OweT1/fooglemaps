@@ -95,7 +95,12 @@ export function dedupeDealsById(deals) {
     const key = String(deal.id);
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push(deal);
+    const locationCount = deal.location_count ?? 1;
+    out.push({
+      ...deal,
+      address: locationCount > 1 ? "Multiple Locations" : deal.address,
+      location_count: locationCount,
+    });
   }
   return out;
 }

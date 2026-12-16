@@ -2,7 +2,6 @@ import uuid
 from datetime import datetime
 from typing import Optional
 
-from geoalchemy2 import Geography
 from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -20,10 +19,6 @@ class Deal(Base):
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     venue_name: Mapped[str] = mapped_column(String(500), nullable=False)
     category: Mapped[str] = mapped_column(String(32), nullable=False, server_default="others")
-    address: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    geom: Mapped[Optional[str]] = mapped_column(
-        Geography(geometry_type="POINT", srid=4326), nullable=True
-    )
     discount_text: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     pct_off: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     valid_from: Mapped[Optional[datetime]] = mapped_column(
