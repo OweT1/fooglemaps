@@ -32,45 +32,79 @@ def _deal_uuid(deal_id: str) -> UUID:
         raise HTTPException(status_code=404, detail="Deal not found")
 
 
+def _geom_from_coords(lat, lng):
+    if lat is None or lng is None:
+        return None
+    return WKTElement(f"POINT({lng} {lat})", srid=4326)
+
+
 async def _get_admin_deal(session: AsyncSession, deal_id: str):
     deal_uuid = _deal_uuid(deal_id)
     result = await session.execute(
-        select(
-            Deal,
-            DealPost.shortcode,
-            geo_func.ST_Y(_location_geometry).label("lat"),
-            geo_func.ST_X(_location_geometry).label("lng"),
-            DealLocation.venue_name.label("location_venue_name"),
-            DealLocation.address.label("location_address"),
-        )
+        select(Deal, DealPost.shortcode)
         .outerjoin(DealPost, DealPost.id == Deal.source_post_id)
-        .outerjoin(DealLocation, DealLocation.deal_id == Deal.id)
         .where(Deal.id == deal_uuid)
-        .order_by(DealLocation.created_at.asc())
     )
     row = result.first()
     if not row:
         raise HTTPException(status_code=404, detail="Deal not found")
-    return deal_uuid, row
+    deal, source_shortcode = row
+    return deal_uuid, deal, source_shortcode
+
+
+async def _load_locations(session: AsyncSession, deal_ids: list[UUID]):
+    if not deal_ids:
+        return {}
+    result = await session.execute(
+        select(
+            DealLocation,
+            geo_func.ST_Y(_location_geometry).label("lat"),
+            geo_func.ST_X(_location_geometry).label("lng"),
+        )
+        .where(DealLocation.deal_id.in_(deal_ids))
+        .order_by(DealLocation.deal_id.asc(), DealLocation.created_at.asc())
+    )
+    grouped: dict[UUID, list] = {deal_id: [] for deal_id in deal_ids}
+    for loc, lat, lng in result.all():
+        grouped.setdefault(loc.deal_id, []).append((loc, lat, lng))
+    return grouped
 
 
 def _serialize(
     deal: Deal,
-    lat,
-    lng,
     source_shortcode,
-    venue_name: str | None = None,
-    address: str | None = None,
+    location_rows: list,
 ) -> AdminDealDetail:
+    locations = [
+        AdminDealLocationRow(
+            id=str(loc.id),
+            venue_name=loc.venue_name,
+            address=loc.address,
+            lat=float(lat) if lat is not None else None,
+            lng=float(lng) if lng is not None else None,
+            place_id=loc.place_id,
+        )
+        for loc, lat, lng in location_rows
+    ]
+    primary = location_rows[0] if location_rows else None
+    lat = primary[1] if primary else None
+    lng = primary[2] if primary else None
+    primary_loc = primary[0] if primary else None
     return AdminDealDetail(
         id=str(deal.id),
         title=deal.title,
         description=deal.description,
-        venue_name=venue_name or deal.venue_name,
+        venue_name=(primary_loc.venue_name if primary_loc else None) or deal.venue_name,
         category=deal.category or "others",
-        address=address,
+        address=(
+            "Multiple Locations"
+            if len(locations) > 1
+            else (primary_loc.address if primary_loc else None)
+        ),
         lat=float(lat) if lat is not None else None,
         lng=float(lng) if lng is not None else None,
+        locations=locations,
+        location_count=len(locations),
         discount_text=deal.discount_text,
         pct_off=deal.pct_off,
         valid_from=deal.valid_from,
@@ -94,17 +128,8 @@ async def list_admin_deals(
     offset: int = Query(0, ge=0),
     session: AsyncSession = Depends(get_db_session),
 ):
-    stmt = (
-        select(
-            Deal,
-            DealPost.shortcode,
-            geo_func.ST_Y(_location_geometry).label("lat"),
-            geo_func.ST_X(_location_geometry).label("lng"),
-            DealLocation.venue_name.label("location_venue_name"),
-            DealLocation.address.label("location_address"),
-        )
-        .outerjoin(DealPost, DealPost.id == Deal.source_post_id)
-        .outerjoin(DealLocation, DealLocation.deal_id == Deal.id)
+    stmt = select(Deal, DealPost.shortcode).outerjoin(
+        DealPost, DealPost.id == Deal.source_post_id
     )
 
     if q and q.strip():
@@ -113,8 +138,12 @@ async def list_admin_deals(
             or_(
                 Deal.title.ilike(pattern),
                 Deal.venue_name.ilike(pattern),
-                DealLocation.venue_name.ilike(pattern),
-                DealLocation.address.ilike(pattern),
+                Deal.locations.any(
+                    or_(
+                        DealLocation.venue_name.ilike(pattern),
+                        DealLocation.address.ilike(pattern),
+                    )
+                ),
             )
         )
 
@@ -133,22 +162,14 @@ async def list_admin_deals(
         stmt = stmt.where(Deal.valid_until < now)
 
     result = await session.execute(
-        stmt.order_by(Deal.created_at.desc(), DealLocation.created_at.asc()).limit(limit).offset(offset)
+        stmt.order_by(Deal.created_at.desc()).limit(limit).offset(offset)
     )
-    rows = []
-    seen: set[str] = set()
-    for deal, source_shortcode, lat, lng, location_venue_name, location_address in result.all():
-        deal_id = str(deal.id)
-        if deal_id in seen:
-            continue
-        seen.add(deal_id)
-        row = _serialize(deal, lat, lng, source_shortcode)
-        if location_venue_name:
-            row.venue_name = location_venue_name
-        if location_address:
-            row.address = location_address
-        rows.append(row)
-    return rows
+    deal_rows = result.all()
+    locations = await _load_locations(session, [deal.id for deal, _ in deal_rows])
+    return [
+        _serialize(deal, source_shortcode, locations.get(deal.id, []))
+        for deal, source_shortcode in deal_rows
+    ]
 
 
 @router.get("/sources", response_model=list[AdminSourceRow], dependencies=[Depends(get_current_admin_user)])
@@ -177,9 +198,9 @@ async def get_admin_deal(
     deal_id: str,
     session: AsyncSession = Depends(get_db_session),
 ):
-    _, row = await _get_admin_deal(session, deal_id)
-    deal, source_shortcode, lat, lng, location_venue_name, location_address = row
-    return _serialize(deal, lat, lng, source_shortcode, venue_name=location_venue_name, address=location_address)
+    _, deal, source_shortcode = await _get_admin_deal(session, deal_id)
+    locations = await _load_locations(session, [deal.id])
+    return _serialize(deal, source_shortcode, locations.get(deal.id, []))
 
 
 @router.patch("/{deal_id}", response_model=AdminDealDetail, dependencies=[Depends(get_current_admin_user)])
@@ -188,61 +209,64 @@ async def update_admin_deal(
     payload: DealUpdate,
     session: AsyncSession = Depends(get_db_session),
 ):
-    deal_uuid, _ = await _get_admin_deal(session, deal_id)
-    deal = await session.get(Deal, deal_uuid)
-    values = payload.model_dump(exclude_unset=True)
+    deal_uuid, deal, source_shortcode = await _get_admin_deal(session, deal_id)
+    provided = payload.model_dump(exclude_unset=True)
+    values = dict(provided)
+    locations_payload = values.pop("locations", None)
+    address = values.pop("address", None)
+    lat = values.pop("lat", None)
+    lng = values.pop("lng", None)
+    venue_name = values.get("venue_name")
 
     effective_from = values.get("valid_from", deal.valid_from)
     effective_until = values.get("valid_until", deal.valid_until)
     if effective_from and effective_until and effective_from > effective_until:
         raise HTTPException(status_code=400, detail="valid_from must be before valid_until")
 
-    lat = values.pop("lat", None)
-    lng = values.pop("lng", None)
-    venue_name = values.get("venue_name")
-    address = values.get("address")
-
-    if "lat" in payload.model_dump(exclude_unset=True):
-        geom = None
-        if lat is not None and lng is not None:
-            geom = WKTElement(f"POINT({lng} {lat})", srid=4326)
-        # geom lives on deal_locations
+    if locations_payload is not None:
+        existing_locs = (
+            await session.execute(
+                select(DealLocation).where(DealLocation.deal_id == deal.id)
+            )
+        ).scalars().all()
+        for loc in existing_locs:
+            await session.delete(loc)
+        await session.flush()
+        for item in locations_payload:
+            item_values = item.model_dump()
+            session.add(
+                DealLocation(
+                    deal_id=deal.id,
+                    venue_name=(item_values.get("venue_name") or deal.venue_name)[:500],
+                    address=item_values.get("address"),
+                    place_id=item_values.get("place_id"),
+                    geom=_geom_from_coords(item_values.get("lat"), item_values.get("lng")),
+                )
+            )
+    elif "lat" in provided or venue_name is not None or "address" in provided:
         loc_result = await session.execute(
-            select(DealLocation).where(DealLocation.deal_id == deal.id).order_by(DealLocation.created_at.asc())
+            select(DealLocation)
+            .where(DealLocation.deal_id == deal.id)
+            .order_by(DealLocation.created_at.asc())
         )
         loc = loc_result.scalars().first()
         if loc is None:
             loc = DealLocation(deal_id=deal.id)
             session.add(loc)
-        loc.geom = geom
+        if "lat" in provided:
+            loc.geom = _geom_from_coords(lat, lng)
         if venue_name is not None:
-            loc.venue_name = venue_name
-        if "address" in values:
+            loc.venue_name = venue_name[:500]
+        if "address" in provided:
             loc.address = address
-    else:
-        # keep primary location metadata in sync when edited
-        if venue_name is not None or "address" in values:
-            loc_result = await session.execute(
-                select(DealLocation).where(DealLocation.deal_id == deal.id).order_by(DealLocation.created_at.asc())
-            )
-            loc = loc_result.scalars().first()
-            if loc:
-                if venue_name is not None:
-                    loc.venue_name = venue_name
-                if "address" in values:
-                    loc.address = address
 
     for key, value in values.items():
-        if key == "address":
-            # stored on deal_locations
-            continue
         setattr(deal, key, value)
 
     await session.commit()
     await session.refresh(deal)
-    _, row = await _get_admin_deal(session, deal_id)
-    updated_deal, source_shortcode, lat_v, lng_v, location_venue_name, location_address = row
-    return _serialize(updated_deal, lat_v, lng_v, source_shortcode, venue_name=location_venue_name, address=location_address)
+    locations = await _load_locations(session, [deal.id])
+    return _serialize(deal, source_shortcode, locations.get(deal.id, []))
 
 
 @router.post("/ingest", response_model=IngestionRunRow, status_code=202, dependencies=[Depends(get_current_admin_user)])

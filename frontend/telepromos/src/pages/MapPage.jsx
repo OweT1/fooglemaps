@@ -347,7 +347,7 @@ export default function MapPage() {
   const { deals, loading } = useDeals();
   const { ids } = useBookmarks();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [filter, setFilter] = useState("active"); // active | all
+  const [filter] = useState("active"); // active | all
   const [bookmarkedOnly, setBookmarkedOnly] = useState(false);
   const [selectedCategories, setSelectedCategories] = useState(
     () => new Set(DEAL_CATEGORIES.map((c) => c.key)),
@@ -362,8 +362,7 @@ export default function MapPage() {
   const visibleDeals = useMemo(
     () =>
       deals.filter((deal) => {
-        if (deal.lat == null || deal.lng == null || deal.address == null)
-          return false;
+        if (deal.lat == null || deal.lng == null) return false;
         const status = dealStatus(deal);
         if (status === "expired") return false;
         const forceShow = selectedId && String(deal.id) === String(selectedId);
@@ -379,8 +378,7 @@ export default function MapPage() {
   const noLocationDeals = useMemo(
     () =>
       deals.filter((deal) => {
-        if (deal.lat != null && deal.lng != null && deal.address != null)
-          return false;
+        if (deal.lat != null && deal.lng != null) return false;
         const status = dealStatus(deal);
         if (status === "expired") return false;
         if (filter !== "all" && status !== filter) return false;

@@ -1,12 +1,21 @@
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class AdminOverview(BaseModel):
     now_utc: datetime
     counts: dict[str, int]
+
+
+class AdminDealLocationRow(BaseModel):
+    id: str
+    venue_name: Optional[str] = None
+    address: Optional[str] = None
+    lat: Optional[float] = None
+    lng: Optional[float] = None
+    place_id: Optional[str] = None
 
 
 class AdminDealRow(BaseModel):
@@ -18,6 +27,8 @@ class AdminDealRow(BaseModel):
     address: Optional[str] = None
     lat: Optional[float] = None
     lng: Optional[float] = None
+    locations: list[AdminDealLocationRow] = Field(default_factory=list)
+    location_count: int = 0
     discount_text: Optional[str] = None
     pct_off: Optional[int] = None
     valid_from: Optional[datetime] = None

@@ -1,5 +1,6 @@
 from .admin import (
     AdminDealDetail,
+    AdminDealLocationRow,
     AdminDealRow,
     AdminOverview,
     AdminSourceRow,
@@ -8,6 +9,7 @@ from .admin import (
 from .deal import (
     DealDetail,
     DealLocationRow,
+    DealLocationUpdate,
     DealListRow,
     DealPostRow,
     DealRow,
@@ -29,12 +31,14 @@ from .notifications import UpdateNotifications
 
 __all__ = [
     "AdminDealDetail",
+    "AdminDealLocationRow",
     "AdminDealRow",
     "AdminOverview",
     "AdminSourceRow",
     "TelegramUserRow",
     "DealDetail",
     "DealLocationRow",
+    "DealLocationUpdate",
     "DealListRow",
     "DealPostRow",
     "DealRow",

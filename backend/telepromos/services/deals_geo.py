@@ -34,12 +34,13 @@ def deal_feature_from_row(row, extra_properties: dict | None = None) -> GeoJSONF
         if row.lat is not None and row.lng is not None
         else None
     )
-    location_count = int(getattr(row, "location_count", 1) or 1)
+    raw_count = getattr(row, "location_count", None)
+    location_count = int(raw_count) if raw_count is not None else 1
     display_address = "Multiple Locations" if location_count > 1 else row.address
     properties = {
         "id": str(row.deal_id),
         "deal_id": str(row.deal_id),
-        "location_id": str(row.location_id),
+        "location_id": str(row.location_id) if row.location_id else None,
         "title": row.title,
         "venue_name": row.venue_name,
         "category": row.category or "others",

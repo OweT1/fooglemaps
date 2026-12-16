@@ -22,7 +22,7 @@ async def list_bookmarks(
     stmt = (
         select(*DEAL_FEATURE_COLUMNS, DealBookmark.created_at.label("bookmarked_at"))
         .join(DealBookmark, DealBookmark.deal_id == Deal.id)
-        .join(DealLocation, DealLocation.deal_id == Deal.id)
+        .outerjoin(DealLocation, DealLocation.deal_id == Deal.id)
         .where(DealBookmark.telegram_user_id == user.id)
         .order_by(DealBookmark.created_at.desc(), Deal.created_at.desc(), DealLocation.created_at.asc())
     )

@@ -16,15 +16,31 @@ const STATUS_FILTERS = [
 function fixtureAdminDeals() {
   return FIXTURES.features.map((feature) => {
     const props = feature.properties;
+    const lat = feature.geometry?.coordinates?.[1] ?? props.lat ?? null;
+    const lng = feature.geometry?.coordinates?.[0] ?? props.lng ?? null;
+    const locations =
+      lat != null && lng != null
+        ? [
+            {
+              id: props.location_id ?? props.id,
+              venue_name: props.venue_name ?? "",
+              address: props.address ?? "",
+              lat,
+              lng,
+            },
+          ]
+        : [];
     return {
       id: props.id,
       title: props.title,
       description: props.description ?? "",
       venue_name: props.venue_name,
       category: props.category ?? "others",
-      address: props.address ?? "",
-      lat: feature.geometry?.coordinates?.[1] ?? null,
-      lng: feature.geometry?.coordinates?.[0] ?? null,
+      address: locations.length > 1 ? "Multiple Locations" : locations[0]?.address ?? "",
+      lat: locations[0]?.lat ?? null,
+      lng: locations[0]?.lng ?? null,
+      locations,
+      location_count: locations.length,
       discount_text: props.discount_text ?? "",
       pct_off: props.pct_off ?? null,
       valid_from: props.valid_from ?? null,
@@ -48,6 +64,21 @@ function formatDateTime(value) {
 function formatCoordinates(lat, lng) {
   if (lat == null || lng == null) return "—";
   return `${Number(lat).toFixed(6)}, ${Number(lng).toFixed(6)}`;
+}
+
+function LocationRow({ location }) {
+  const coords = formatCoordinates(location.lat, location.lng);
+  return (
+    <div className="flex flex-wrap items-baseline gap-x-2 text-xs">
+      <span className="font-semibold text-content-secondary">
+        {location.venue_name || "Unnamed outlet"}
+      </span>
+      {location.address ? (
+        <span className="text-content-muted">{location.address}</span>
+      ) : null}
+      {coords !== "—" ? <span className="text-content-muted">{coords}</span> : null}
+    </div>
+  );
 }
 
 function Detail({ label, value }) {
@@ -112,7 +143,18 @@ export default function AdminDealsPage() {
     return deals.filter((deal) => {
       if (status !== "all" && dealStatus(deal) !== status) return false;
       if (!q) return true;
-      return [deal.title, deal.venue_name, deal.category, deal.address, deal.discount_text]
+      const locationText = (deal.locations ?? []).flatMap((loc) => [
+        loc.venue_name,
+        loc.address,
+      ]);
+      return [
+        deal.title,
+        deal.venue_name,
+        deal.category,
+        deal.address,
+        deal.discount_text,
+        ...locationText,
+      ]
         .filter(Boolean)
         .some((value) => String(value).toLowerCase().includes(q));
     });
@@ -236,14 +278,15 @@ export default function AdminDealsPage() {
 
               <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
                 <Detail label="Category" value={deal.category} />
-                <Detail label="Address" value={deal.address} />
+                <Detail
+                  label="Locations"
+                  value={`${deal.location_count ?? deal.locations?.length ?? 0} outlet${
+                    (deal.location_count ?? deal.locations?.length ?? 0) === 1 ? "" : "s"
+                  }`}
+                />
                 <Detail label="Discount" value={deal.discount_text} />
                 <Detail label="Valid from" value={formatDateTime(deal.valid_from)} />
                 <Detail label="Valid until" value={formatDateTime(deal.valid_until)} />
-                <Detail
-                  label="Coordinates"
-                  value={formatCoordinates(deal.lat, deal.lng)}
-                />
                 <Detail
                   label="Source"
                   value={deal.source_post_url ? "Instagram" : deal.source_post_id}
@@ -251,6 +294,23 @@ export default function AdminDealsPage() {
                 <Detail label="Created" value={formatDateTime(deal.created_at)} />
                 <Detail label="Updated" value={formatDateTime(deal.updated_at)} />
               </dl>
+
+              {deal.locations?.length ? (
+                <div className="mt-3">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-content-muted">
+                    Outlets
+                  </p>
+                  <div className="mt-1 flex flex-col gap-1">
+                    {deal.locations.map((location) => (
+                      <LocationRow key={location.id} location={location} />
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <p className="mt-3 text-xs text-content-muted">
+                  No outlet locations. This deal appears in the “no location” list.
+                </p>
+              )}
 
               {deal.description ? (
                 <p className="mt-3 line-clamp-2 text-xs leading-relaxed text-content-secondary">
