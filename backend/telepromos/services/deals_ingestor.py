@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from commons import settings
-from commons.geocoder import _is_suspicious_centroid, geocode_location, search_places
+from commons.geocoder import _is_suspicious_centroid, geocode_location, search_places_sg
 from commons.instagram import get_instagram_client
 from commons.logger import logger
 from telepromos.models import Deal, DealLocation, DealPost, DealSource
@@ -289,7 +289,7 @@ async def _resolve_outlet_locations(deal_data: dict, venue_name: str, post_lat, 
     if is_all_outlets or generic_address:
         query = (deal_data.get("outlet_search_query") or venue_name or "").strip()
         if query:
-            places = await search_places(f"{query} Singapore", limit=20)
+            places = await search_places_sg(f"{query} Singapore", max_results=200)
             if places:
                 return [
                     {
