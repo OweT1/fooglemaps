@@ -233,7 +233,7 @@ async def update_admin_deal(
             await session.delete(loc)
         await session.flush()
         for item in locations_payload:
-            item_values = item.model_dump()
+            item_values = item if isinstance(item, dict) else item.model_dump()
             session.add(
                 DealLocation(
                     deal_id=deal.id,
