@@ -4,7 +4,29 @@ import { apiFetch, isDevMode } from "../api";
 import { FIXTURES } from "../data/deals";
 import AdminTabs from "../components/AdminTabs";
 import CenteredMessage from "../components/CenteredMessage";
-import { dealStatus } from "../utils/deal";
+import { LOCATIONS_PREVIEW_LIMIT, dealStatus } from "../utils/deal";
+
+function OutletsChevron({ expanded }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      className={`h-3.5 w-3.5 shrink-0 text-content-muted transition-transform ${
+        expanded ? "rotate-180" : ""
+      }`}
+    >
+      <path strokeLinecap="round" strokeLinejoin="round" d="m6 9 6 6 6-6" />
+    </svg>
+  );
+}
+
+function handleOutletsBoxClick(event, canToggle, toggle) {
+  if (!canToggle || event.target.closest("button, a, input, textarea, select, label")) return;
+  toggle();
+}
 
 const STATUS_FILTERS = [
   { key: "all", label: "All" },
@@ -76,17 +98,25 @@ function fixtureAdminDeals() {
     const lat = feature.geometry?.coordinates?.[1] ?? props.lat ?? null;
     const lng = feature.geometry?.coordinates?.[0] ?? props.lng ?? null;
     const locations =
-      lat != null && lng != null
-        ? [
-            {
-              id: props.location_id ?? props.id,
-              venue_name: props.venue_name ?? "",
-              address: props.address ?? "",
-              lat,
-              lng,
-            },
-          ]
-        : [];
+      Array.isArray(props.locations) && props.locations.length
+        ? props.locations.map((location, index) => ({
+            id: location.id ?? `${props.id}-location-${index}`,
+            venue_name: location.venue_name ?? props.venue_name ?? "",
+            address: location.address ?? "",
+            lat: location.lat ?? null,
+            lng: location.lng ?? null,
+          }))
+        : lat != null && lng != null
+          ? [
+              {
+                id: props.location_id ?? props.id,
+                venue_name: props.venue_name ?? "",
+                address: props.address ?? "",
+                lat,
+                lng,
+              },
+            ]
+          : [];
     return {
       id: props.id,
       title: props.title,
@@ -167,6 +197,7 @@ export default function AdminDealsPage() {
   const [reingestingId, setReingestingId] = useState(null);
   const [savingLocationsId, setSavingLocationsId] = useState(null);
   const [locationDraft, setLocationDraft] = useState(null);
+  const [expandedLocations, setExpandedLocations] = useState({});
   const [notice, setNotice] = useState(null);
 
   useEffect(() => {
@@ -212,6 +243,10 @@ export default function AdminDealsPage() {
     setNotice(null);
   }
 
+  function toggleLocations(dealId) {
+    setExpandedLocations((prev) => ({ ...prev, [dealId]: !prev[dealId] }));
+  }
+
   async function saveLocations(deal, locations, successMessage) {
     setSavingLocationsId(deal.id);
     setNotice(null);
@@ -233,6 +268,10 @@ export default function AdminDealsPage() {
         setDeals((prev) => prev.map((item) => (item.id === deal.id ? updated : item)));
       }
       setLocationDraft(null);
+      setExpandedLocations((prev) => ({
+        ...prev,
+        [deal.id]: locations.length > LOCATIONS_PREVIEW_LIMIT,
+      }));
       setNotice(successMessage);
     } catch (e) {
       setNotice(`Location update failed: ${e.message}`);
@@ -251,6 +290,7 @@ export default function AdminDealsPage() {
   function handleAddLocation(deal) {
     if (!locationDraft || locationDraft.dealId !== deal.id) {
       setLocationDraft(emptyLocationDraft(deal));
+      setExpandedLocations((prev) => ({ ...prev, [deal.id]: true }));
       setNotice(null);
       return;
     }
@@ -362,11 +402,17 @@ export default function AdminDealsPage() {
         <CenteredMessage text="No deals match this filter" />
       ) : (
         <div className="mt-3 flex flex-col gap-3">
-          {filteredDeals.map((deal) => (
-            <div
-              key={deal.id}
-              className="rounded-lg border border-border bg-card p-4"
-            >
+          {filteredDeals.map((deal) => {
+            const locations = deal.locations ?? [];
+            const locationsExpanded = !!expandedLocations[deal.id];
+            const visibleLocations = locationsExpanded
+              ? locations
+              : locations.slice(0, LOCATIONS_PREVIEW_LIMIT);
+            return (
+              <div
+                key={deal.id}
+                className="rounded-lg border border-border bg-card p-4"
+              >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
@@ -423,14 +469,14 @@ export default function AdminDealsPage() {
                 <Detail label="Updated" value={formatDateTime(deal.updated_at)} />
               </dl>
 
-              <div className="mt-3">
+              <div className="mt-3 flex flex-col gap-2">
                 <div className="flex items-center justify-between gap-3">
                   <p className="text-[11px] font-semibold uppercase tracking-wide text-content-muted">
-                    Outlets
+                    Outlets ({locations.length})
                   </p>
                   <button
                     type="button"
-                    className="rounded-md border border-border bg-surface px-2 py-1 text-[11px] font-medium text-content-secondary disabled:opacity-50"
+                    className="shrink-0 rounded-md border border-border bg-surface px-2 py-1 text-[11px] font-medium text-content-secondary disabled:opacity-50"
                     disabled={savingLocationsId === deal.id}
                     onClick={() => handleAddLocation(deal)}
                   >
@@ -438,89 +484,119 @@ export default function AdminDealsPage() {
                   </button>
                 </div>
 
-                {locationDraft?.dealId === deal.id ? (
-                  <div className="mt-2 rounded-md border border-border bg-surface p-2.5">
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      <label className="block">
-                        <span className="text-[11px] font-semibold text-content-muted">
-                          Venue
-                        </span>
-                        <input
-                          className={inputClass}
-                          value={locationDraft.venue_name}
-                          onChange={(event) => setDraftField("venue_name", event.target.value)}
-                        />
-                      </label>
-                      <label className="block">
-                        <span className="text-[11px] font-semibold text-content-muted">
-                          Address
-                        </span>
-                        <input
-                          className={inputClass}
-                          value={locationDraft.address}
-                          onChange={(event) => setDraftField("address", event.target.value)}
-                        />
-                      </label>
-                      <label className="block">
-                        <span className="text-[11px] font-semibold text-content-muted">
-                          Latitude
-                        </span>
-                        <input
-                          type="number"
-                          className={inputClass}
-                          value={locationDraft.lat}
-                          onChange={(event) => setDraftField("lat", event.target.value)}
-                          min={-90}
-                          max={90}
-                          step="any"
-                        />
-                      </label>
-                      <label className="block">
-                        <span className="text-[11px] font-semibold text-content-muted">
-                          Longitude
-                        </span>
-                        <input
-                          type="number"
-                          className={inputClass}
-                          value={locationDraft.lng}
-                          onChange={(event) => setDraftField("lng", event.target.value)}
-                          min={-180}
-                          max={180}
-                          step="any"
-                        />
-                      </label>
+                <div
+                  className={`rounded-lg border border-border bg-surface p-3 ${
+                    locations.length > LOCATIONS_PREVIEW_LIMIT ? "cursor-pointer" : ""
+                  }`}
+                  onClick={(event) =>
+                    handleOutletsBoxClick(
+                      event,
+                      locations.length > LOCATIONS_PREVIEW_LIMIT,
+                      () => toggleLocations(deal.id),
+                    )
+                  }
+                >
+                  {locations.length > LOCATIONS_PREVIEW_LIMIT ? (
+                    <button
+                      type="button"
+                      className="self-start rounded p-0.5"
+                      aria-expanded={locationsExpanded}
+                      aria-label={locationsExpanded ? "Collapse outlets" : "Expand outlets"}
+                      onClick={() => toggleLocations(deal.id)}
+                    >
+                      <OutletsChevron expanded={locationsExpanded} />
+                    </button>
+                  ) : (
+                    <div className="self-start p-0.5">
+                      <OutletsChevron expanded />
                     </div>
-                    <div className="mt-2 flex items-center justify-between gap-3">
-                      <p className="text-[11px] text-content-muted">
-                        Leave coordinates blank for a no-location outlet.
-                      </p>
-                      <button
-                        type="button"
-                        className="text-[11px] font-medium text-content-secondary"
-                        onClick={() => setLocationDraft(null)}
-                      >
-                        Cancel
-                      </button>
+                  )}
+                  <div className="mt-2">
+                  {locationDraft?.dealId === deal.id ? (
+                    <div className="rounded-md border border-border bg-card p-2.5">
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <label className="block">
+                          <span className="text-[11px] font-semibold text-content-muted">
+                            Venue
+                          </span>
+                          <input
+                            className={inputClass}
+                            value={locationDraft.venue_name}
+                            onChange={(event) => setDraftField("venue_name", event.target.value)}
+                          />
+                        </label>
+                        <label className="block">
+                          <span className="text-[11px] font-semibold text-content-muted">
+                            Address
+                          </span>
+                          <input
+                            className={inputClass}
+                            value={locationDraft.address}
+                            onChange={(event) => setDraftField("address", event.target.value)}
+                          />
+                        </label>
+                        <label className="block">
+                          <span className="text-[11px] font-semibold text-content-muted">
+                            Latitude
+                          </span>
+                          <input
+                            type="number"
+                            className={inputClass}
+                            value={locationDraft.lat}
+                            onChange={(event) => setDraftField("lat", event.target.value)}
+                            min={-90}
+                            max={90}
+                            step="any"
+                          />
+                        </label>
+                        <label className="block">
+                          <span className="text-[11px] font-semibold text-content-muted">
+                            Longitude
+                          </span>
+                          <input
+                            type="number"
+                            className={inputClass}
+                            value={locationDraft.lng}
+                            onChange={(event) => setDraftField("lng", event.target.value)}
+                            min={-180}
+                            max={180}
+                            step="any"
+                          />
+                        </label>
+                      </div>
+                      <div className="mt-2 flex items-center justify-between gap-3">
+                        <p className="text-[11px] text-content-muted">
+                          Leave coordinates blank for a no-location outlet.
+                        </p>
+                        <button
+                          type="button"
+                          className="text-[11px] font-medium text-content-secondary"
+                          onClick={() => setLocationDraft(null)}
+                        >
+                          Cancel
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ) : null}
+                  ) : null}
 
-                {deal.locations?.length ? (
-                  <div className="mt-2 flex flex-col gap-2">
-                    {deal.locations.map((location) => (
-                      <LocationRow
-                        key={location.id}
-                        location={location}
-                        disabled={savingLocationsId === deal.id}
-                        onRemove={() => handleRemoveLocation(deal, location)}
-                      />
-                    ))}
+                  {locations.length ? (
+                    <div className={`flex flex-col gap-2 ${locationDraft?.dealId === deal.id ? "mt-2" : ""}`}>
+                      {visibleLocations.map((location) => (
+                        <LocationRow
+                          key={location.id}
+                          location={location}
+                          disabled={savingLocationsId === deal.id}
+                          onRemove={() => handleRemoveLocation(deal, location)}
+                        />
+                      ))}
+                    </div>
+                  ) : (
+                    <p className={`text-xs text-content-muted ${locationDraft?.dealId === deal.id ? "mt-2" : ""}`}>
+                      No outlet locations. This deal appears in the “no location” list.
+                    </p>
+                  )}
                   </div>
-                ) : (
-                  <p className="mt-2 text-xs text-content-muted">
-                    No outlet locations. This deal appears in the “no location” list.
-                  </p>
-                )}
+                </div>
               </div>
 
               {deal.description ? (
@@ -533,8 +609,9 @@ export default function AdminDealsPage() {
                   Terms: {deal.terms}
                 </p>
               ) : null}
-            </div>
-          ))}
+              </div>
+            );
+          })}
         </div>
       )}
 

@@ -5,8 +5,30 @@ import DealBadge from "../components/DealBadge";
 import BookmarkButton from "../components/BookmarkButton";
 import CenteredMessage from "../components/CenteredMessage";
 import { useDeals } from "../context/DealsContext";
-import { dealDuration, dealStatus, startsIn } from "../utils/deal";
+import { LOCATIONS_PREVIEW_LIMIT, dealDuration, dealStatus, startsIn } from "../utils/deal";
 import { openExternal, useBackButton } from "../telegram/webApp";
+
+function OutletsChevron({ expanded }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      className={`h-3.5 w-3.5 shrink-0 text-content-muted transition-transform ${
+        expanded ? "rotate-180" : ""
+      }`}
+    >
+      <path strokeLinecap="round" strokeLinejoin="round" d="m6 9 6 6 6-6" />
+    </svg>
+  );
+}
+
+function handleOutletsBoxClick(event, canToggle, toggle) {
+  if (!canToggle || event.target.closest("button, a, input, textarea, select, label")) return;
+  toggle();
+}
 
 export default function DealDetailPage() {
   const { id } = useParams();
@@ -15,6 +37,7 @@ export default function DealDetailPage() {
   const [deal, setDeal] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [showAllLocations, setShowAllLocations] = useState(false);
 
   useBackButton(
     useCallback(() => {
@@ -33,7 +56,10 @@ export default function DealDetailPage() {
           : await apiFetch(`/deals/${id}`);
         if (cancelled) return;
         if (!data) setError("Deal not found");
-        else setDeal(data);
+        else {
+          setDeal(data);
+          setShowAllLocations(false);
+        }
       } catch (e) {
         if (!cancelled) setError(e.message);
       } finally {
@@ -67,6 +93,10 @@ export default function DealDetailPage() {
   const mappableLocations = (deal.locations || []).filter((loc) => loc.lat != null && loc.lng != null);
   const hasMappableLocation = mappableLocations.length > 0 || (deal.lat != null && deal.lng != null);
   const totalLocationCount = deal.locations?.length || (hasMappableLocation ? 1 : 0);
+  const canToggleLocations = (deal.locations?.length ?? 0) > LOCATIONS_PREVIEW_LIMIT;
+  const visibleLocations = showAllLocations
+    ? deal.locations || []
+    : (deal.locations || []).slice(0, LOCATIONS_PREVIEW_LIMIT);
 
   return (
     <div className="px-4 pt-4 pb-8">
@@ -126,13 +156,37 @@ export default function DealDetailPage() {
             </h2>
             <Link
               to={`/map?deal=${encodeURIComponent(deal.id)}`}
-              className="text-xs font-medium text-primary"
+              className="shrink-0 text-xs font-medium text-primary"
             >
               Show all on map
             </Link>
           </div>
-          <div className="flex flex-col gap-2">
-            {deal.locations.map((loc) => {
+          <div
+            className={`flex flex-col gap-2 rounded-lg border border-border bg-card p-3 ${
+              canToggleLocations ? "cursor-pointer" : ""
+            }`}
+            onClick={(event) =>
+              handleOutletsBoxClick(event, canToggleLocations, () =>
+                setShowAllLocations((visible) => !visible),
+              )
+            }
+          >
+            {canToggleLocations ? (
+              <button
+                type="button"
+                className="self-start rounded p-0.5"
+                aria-expanded={showAllLocations}
+                aria-label={showAllLocations ? "Collapse outlets" : "Expand outlets"}
+                onClick={() => setShowAllLocations((visible) => !visible)}
+              >
+                <OutletsChevron expanded={showAllLocations} />
+              </button>
+            ) : (
+              <div className="self-start p-0.5">
+                <OutletsChevron expanded />
+              </div>
+            )}
+            {visibleLocations.map((loc) => {
               const mapsQuery =
                 [loc.venue_name || deal.venue_name, loc.address].filter(Boolean).join(" ") ||
                 (loc.lat != null && loc.lng != null ? `${loc.lat},${loc.lng}` : "");
@@ -140,7 +194,7 @@ export default function DealDetailPage() {
               return (
                 <div
                   key={loc.id || `${loc.lat}-${loc.lng}-${loc.address}`}
-                  className="rounded-lg border border-border bg-card px-3 py-2.5"
+                  className="rounded-lg border border-border bg-surface px-3 py-2.5"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <Link
@@ -152,7 +206,7 @@ export default function DealDetailPage() {
                     </Link>
                     <button
                       type="button"
-                      className="shrink-0 rounded-md border border-border bg-surface px-2 py-1 text-[11px] font-medium text-primary"
+                      className="shrink-0 rounded-md border border-border bg-card px-2 py-1 text-[11px] font-medium text-primary"
                       onClick={() => openExternal(mapsUrl)}
                     >
                       Directions

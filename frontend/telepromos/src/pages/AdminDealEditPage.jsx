@@ -4,7 +4,29 @@ import { apiFetch, isDevMode } from "../api";
 import { getFixtureDeal } from "../data/deals";
 import CenteredMessage from "../components/CenteredMessage";
 import { openExternal, useBackButton } from "../telegram/webApp";
-import { DEAL_CATEGORIES } from "../utils/deal";
+import { DEAL_CATEGORIES, LOCATIONS_PREVIEW_LIMIT } from "../utils/deal";
+
+function OutletsChevron({ expanded }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      className={`h-3.5 w-3.5 shrink-0 text-content-muted transition-transform ${
+        expanded ? "rotate-180" : ""
+      }`}
+    >
+      <path strokeLinecap="round" strokeLinejoin="round" d="m6 9 6 6 6-6" />
+    </svg>
+  );
+}
+
+function handleOutletsBoxClick(event, canToggle, toggle) {
+  if (!canToggle || event.target.closest("button, a, input, textarea, select, label")) return;
+  toggle();
+}
 
 const inputClass =
   "mt-1 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-content placeholder:text-content-muted";
@@ -95,6 +117,7 @@ export default function AdminDealEditPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const [message, setMessage] = useState(null);
+  const [showAllLocations, setShowAllLocations] = useState(false);
 
   useBackButton(
     useCallback(() => {
@@ -117,6 +140,7 @@ export default function AdminDealEditPage() {
         const normalized = { ...data, updated_at: data.updated_at ?? data.created_at ?? null };
         setDeal(normalized);
         setForm(toForm(normalized));
+        setShowAllLocations(false);
       } catch (e) {
         if (!cancelled) setError(e.message);
       } finally {
@@ -149,6 +173,7 @@ export default function AdminDealEditPage() {
       ...prev,
       locations: [...prev.locations, locationToForm(null, deal)],
     }));
+    setShowAllLocations(true);
     setMessage(null);
   }
 
@@ -287,6 +312,11 @@ export default function AdminDealEditPage() {
     );
   }
 
+  const canToggleLocations = form.locations.length > LOCATIONS_PREVIEW_LIMIT;
+  const visibleLocations = showAllLocations
+    ? form.locations
+    : form.locations.slice(0, LOCATIONS_PREVIEW_LIMIT);
+
   return (
     <div className="px-4 pt-4 pb-8">
       <button className="mb-3 text-sm text-content-secondary" onClick={() => navigate(-1)}>
@@ -402,7 +432,7 @@ export default function AdminDealEditPage() {
           </div>
         </section>
 
-        <section className="rounded-lg border border-border bg-card p-4">
+        <section className="flex flex-col gap-2">
           <div className="flex items-center justify-between gap-3">
             <div>
               <h2 className="text-xs font-bold uppercase tracking-wide text-content-muted">
@@ -420,14 +450,41 @@ export default function AdminDealEditPage() {
               Add location
             </button>
           </div>
+          <div
+            className={`rounded-lg border border-border bg-card p-4 ${
+              canToggleLocations ? "cursor-pointer" : ""
+            }`}
+            onClick={(event) =>
+              handleOutletsBoxClick(event, canToggleLocations, () =>
+                setShowAllLocations((visible) => !visible),
+              )
+            }
+          >
+            {canToggleLocations ? (
+              <button
+                type="button"
+                className="self-start rounded p-0.5"
+                aria-expanded={showAllLocations}
+                aria-label={showAllLocations ? "Collapse outlets" : "Expand outlets"}
+                onClick={() => setShowAllLocations((visible) => !visible)}
+              >
+                <OutletsChevron expanded={showAllLocations} />
+              </button>
+            ) : (
+              <div className="self-start p-0.5">
+                <OutletsChevron expanded />
+              </div>
+            )}
+
 
           {form.locations.length === 0 ? (
             <p className="mt-3 rounded-md border border-dashed border-border px-3 py-4 text-center text-xs text-content-muted">
               No locations yet. Deals without coordinates appear in the “no location” list.
             </p>
           ) : (
-            <div className="mt-3 flex flex-col gap-3">
-              {form.locations.map((loc, index) => (
+            <>
+              <div className="mt-3 flex flex-col gap-3">
+                {visibleLocations.map((loc, index) => (
                 <div
                   key={loc.key}
                   className="rounded-md border border-border bg-surface p-3"
@@ -497,9 +554,11 @@ export default function AdminDealEditPage() {
                     </p>
                   </div>
                 </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            </>
           )}
+          </div>
         </section>
 
         <section className="rounded-lg border border-border bg-card p-4">
