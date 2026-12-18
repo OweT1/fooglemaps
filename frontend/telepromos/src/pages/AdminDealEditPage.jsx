@@ -6,6 +6,28 @@ import CenteredMessage from "../components/CenteredMessage";
 import { openExternal, useBackButton } from "../telegram/webApp";
 import { DEAL_CATEGORIES, LOCATIONS_PREVIEW_LIMIT } from "../utils/deal";
 
+function OutletsChevron({ expanded }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      className={`h-3.5 w-3.5 shrink-0 text-content-muted transition-transform ${
+        expanded ? "rotate-180" : ""
+      }`}
+    >
+      <path strokeLinecap="round" strokeLinejoin="round" d="m6 9 6 6 6-6" />
+    </svg>
+  );
+}
+
+function handleOutletsBoxClick(event, canToggle, toggle) {
+  if (!canToggle || event.target.closest("button, a, input, textarea, select, label")) return;
+  toggle();
+}
+
 const inputClass =
   "mt-1 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-content placeholder:text-content-muted";
 
@@ -290,6 +312,7 @@ export default function AdminDealEditPage() {
     );
   }
 
+  const canToggleLocations = form.locations.length > LOCATIONS_PREVIEW_LIMIT;
   const visibleLocations = showAllLocations
     ? form.locations
     : form.locations.slice(0, LOCATIONS_PREVIEW_LIMIT);
@@ -409,7 +432,7 @@ export default function AdminDealEditPage() {
           </div>
         </section>
 
-        <section className="rounded-lg border border-border bg-card p-4">
+        <section className="flex flex-col gap-2">
           <div className="flex items-center justify-between gap-3">
             <div>
               <h2 className="text-xs font-bold uppercase tracking-wide text-content-muted">
@@ -427,6 +450,32 @@ export default function AdminDealEditPage() {
               Add location
             </button>
           </div>
+          <div
+            className={`rounded-lg border border-border bg-card p-4 ${
+              canToggleLocations ? "cursor-pointer" : ""
+            }`}
+            onClick={(event) =>
+              handleOutletsBoxClick(event, canToggleLocations, () =>
+                setShowAllLocations((visible) => !visible),
+              )
+            }
+          >
+            {canToggleLocations ? (
+              <button
+                type="button"
+                className="self-start rounded p-0.5"
+                aria-expanded={showAllLocations}
+                aria-label={showAllLocations ? "Collapse outlets" : "Expand outlets"}
+                onClick={() => setShowAllLocations((visible) => !visible)}
+              >
+                <OutletsChevron expanded={showAllLocations} />
+              </button>
+            ) : (
+              <div className="self-start p-0.5">
+                <OutletsChevron expanded />
+              </div>
+            )}
+
 
           {form.locations.length === 0 ? (
             <p className="mt-3 rounded-md border border-dashed border-border px-3 py-4 text-center text-xs text-content-muted">
@@ -507,17 +556,9 @@ export default function AdminDealEditPage() {
                 </div>
                 ))}
               </div>
-              {form.locations.length > LOCATIONS_PREVIEW_LIMIT ? (
-                <button
-                  type="button"
-                  className="mt-3 self-start text-xs font-medium text-primary"
-                  onClick={() => setShowAllLocations((visible) => !visible)}
-                >
-                  {showAllLocations ? "Show less" : "Show more"}
-                </button>
-              ) : null}
             </>
           )}
+          </div>
         </section>
 
         <section className="rounded-lg border border-border bg-card p-4">
