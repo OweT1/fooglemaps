@@ -4,7 +4,7 @@ import { apiFetch, isDevMode } from "../api";
 import { FIXTURES } from "../data/deals";
 import AdminTabs from "../components/AdminTabs";
 import CenteredMessage from "../components/CenteredMessage";
-import { dealStatus } from "../utils/deal";
+import { LOCATIONS_PREVIEW_LIMIT, dealStatus } from "../utils/deal";
 
 const STATUS_FILTERS = [
   { key: "all", label: "All" },
@@ -76,17 +76,25 @@ function fixtureAdminDeals() {
     const lat = feature.geometry?.coordinates?.[1] ?? props.lat ?? null;
     const lng = feature.geometry?.coordinates?.[0] ?? props.lng ?? null;
     const locations =
-      lat != null && lng != null
-        ? [
-            {
-              id: props.location_id ?? props.id,
-              venue_name: props.venue_name ?? "",
-              address: props.address ?? "",
-              lat,
-              lng,
-            },
-          ]
-        : [];
+      Array.isArray(props.locations) && props.locations.length
+        ? props.locations.map((location, index) => ({
+            id: location.id ?? `${props.id}-location-${index}`,
+            venue_name: location.venue_name ?? props.venue_name ?? "",
+            address: location.address ?? "",
+            lat: location.lat ?? null,
+            lng: location.lng ?? null,
+          }))
+        : lat != null && lng != null
+          ? [
+              {
+                id: props.location_id ?? props.id,
+                venue_name: props.venue_name ?? "",
+                address: props.address ?? "",
+                lat,
+                lng,
+              },
+            ]
+          : [];
     return {
       id: props.id,
       title: props.title,
@@ -167,6 +175,7 @@ export default function AdminDealsPage() {
   const [reingestingId, setReingestingId] = useState(null);
   const [savingLocationsId, setSavingLocationsId] = useState(null);
   const [locationDraft, setLocationDraft] = useState(null);
+  const [expandedLocations, setExpandedLocations] = useState({});
   const [notice, setNotice] = useState(null);
 
   useEffect(() => {
@@ -212,6 +221,10 @@ export default function AdminDealsPage() {
     setNotice(null);
   }
 
+  function toggleLocations(dealId) {
+    setExpandedLocations((prev) => ({ ...prev, [dealId]: !prev[dealId] }));
+  }
+
   async function saveLocations(deal, locations, successMessage) {
     setSavingLocationsId(deal.id);
     setNotice(null);
@@ -233,6 +246,10 @@ export default function AdminDealsPage() {
         setDeals((prev) => prev.map((item) => (item.id === deal.id ? updated : item)));
       }
       setLocationDraft(null);
+      setExpandedLocations((prev) => ({
+        ...prev,
+        [deal.id]: locations.length > LOCATIONS_PREVIEW_LIMIT,
+      }));
       setNotice(successMessage);
     } catch (e) {
       setNotice(`Location update failed: ${e.message}`);
@@ -362,11 +379,17 @@ export default function AdminDealsPage() {
         <CenteredMessage text="No deals match this filter" />
       ) : (
         <div className="mt-3 flex flex-col gap-3">
-          {filteredDeals.map((deal) => (
-            <div
-              key={deal.id}
-              className="rounded-lg border border-border bg-card p-4"
-            >
+          {filteredDeals.map((deal) => {
+            const locations = deal.locations ?? [];
+            const locationsExpanded = !!expandedLocations[deal.id];
+            const visibleLocations = locationsExpanded
+              ? locations
+              : locations.slice(0, LOCATIONS_PREVIEW_LIMIT);
+            return (
+              <div
+                key={deal.id}
+                className="rounded-lg border border-border bg-card p-4"
+              >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
@@ -505,17 +528,28 @@ export default function AdminDealsPage() {
                   </div>
                 ) : null}
 
-                {deal.locations?.length ? (
-                  <div className="mt-2 flex flex-col gap-2">
-                    {deal.locations.map((location) => (
-                      <LocationRow
-                        key={location.id}
-                        location={location}
-                        disabled={savingLocationsId === deal.id}
-                        onRemove={() => handleRemoveLocation(deal, location)}
-                      />
-                    ))}
-                  </div>
+                {locations.length ? (
+                  <>
+                    <div className="mt-2 flex flex-col gap-2">
+                      {visibleLocations.map((location) => (
+                        <LocationRow
+                          key={location.id}
+                          location={location}
+                          disabled={savingLocationsId === deal.id}
+                          onRemove={() => handleRemoveLocation(deal, location)}
+                        />
+                      ))}
+                    </div>
+                    {locations.length > LOCATIONS_PREVIEW_LIMIT ? (
+                      <button
+                        type="button"
+                        className="mt-2 self-start text-[11px] font-medium text-primary"
+                        onClick={() => toggleLocations(deal.id)}
+                      >
+                        {locationsExpanded ? "Show less" : "Show more"}
+                      </button>
+                    ) : null}
+                  </>
                 ) : (
                   <p className="mt-2 text-xs text-content-muted">
                     No outlet locations. This deal appears in the “no location” list.
@@ -533,8 +567,9 @@ export default function AdminDealsPage() {
                   Terms: {deal.terms}
                 </p>
               ) : null}
-            </div>
-          ))}
+              </div>
+            );
+          })}
         </div>
       )}
 

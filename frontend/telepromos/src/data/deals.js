@@ -10,6 +10,58 @@ const daysFromNow = (days) => {
   return d.toISOString();
 };
 
+const KOPI_CIRCLE_LOCATIONS = [
+  {
+    id: "kopi-circle-tanjong-pagar",
+    venue_name: "Kopi Circle - Tanjong Pagar",
+    address: "100 Tanjong Pagar Road, Singapore 088521",
+    lat: 1.2768,
+    lng: 103.8454,
+  },
+  {
+    id: "kopi-circle-raffles-place",
+    venue_name: "Kopi Circle - Raffles Place",
+    address: "8 Raffles Place, Singapore 048622",
+    lat: 1.2834,
+    lng: 103.8511,
+  },
+  {
+    id: "kopi-circle-bugis",
+    venue_name: "Kopi Circle - Bugis",
+    address: "201 Victoria Street, Singapore 188067",
+    lat: 1.2994,
+    lng: 103.8558,
+  },
+  {
+    id: "kopi-circle-orchard",
+    venue_name: "Kopi Circle - Orchard",
+    address: "313 Orchard Road, Singapore 238895",
+    lat: 1.3045,
+    lng: 103.8322,
+  },
+  {
+    id: "kopi-circle-katong",
+    venue_name: "Kopi Circle - Katong",
+    address: "112 East Coast Road, Singapore 428802",
+    lat: 1.3078,
+    lng: 103.9072,
+  },
+  {
+    id: "kopi-circle-holland",
+    venue_name: "Kopi Circle - Holland",
+    address: "1 Holland Village, Singapore 276476",
+    lat: 1.3102,
+    lng: 103.7864,
+  },
+  {
+    id: "kopi-circle-nex",
+    venue_name: "Kopi Circle - NEX",
+    address: "23 Serangoon Central, Singapore 556083",
+    lat: 1.3528,
+    lng: 103.8612,
+  },
+];
+
 export const FIXTURES = {
   type: "FeatureCollection",
   features: [
@@ -198,6 +250,28 @@ export const FIXTURES = {
         valid_until: daysFromNow(7),
         created_at: daysFromNow(-1),
         source_post_id: "post-11",
+      },
+    },
+    {
+      type: "Feature",
+      geometry: {
+        type: "Point",
+        coordinates: [KOPI_CIRCLE_LOCATIONS[0].lng, KOPI_CIRCLE_LOCATIONS[0].lat],
+      },
+      properties: {
+        id: "deal-12",
+        title: "20% off coffee bundles",
+        venue_name: "Kopi Circle",
+        category: "food",
+        address: "Multiple Locations",
+        location_count: KOPI_CIRCLE_LOCATIONS.length,
+        locations: KOPI_CIRCLE_LOCATIONS,
+        discount_text: "20% off all coffee bundles, all day",
+        pct_off: 20,
+        valid_from: daysFromNow(-2),
+        valid_until: null,
+        created_at: daysFromNow(-2),
+        source_post_id: "post-12",
       },
     },
   ],
@@ -396,6 +470,26 @@ const DETAILS = {
     source_post_id: "post-11",
     source_post_url: "https://www.instagram.com/p/expl11/",
     created_at: daysFromNow(-1),
+  },
+  "deal-12": {
+    id: "deal-12",
+    title: "20% off coffee bundles",
+    description: "Kopi Circle is offering 20% off all coffee bundles across seven outlets.",
+    venue_name: "Kopi Circle",
+    category: "food",
+    address: "Multiple Locations",
+    lat: KOPI_CIRCLE_LOCATIONS[0].lat,
+    lng: KOPI_CIRCLE_LOCATIONS[0].lng,
+    location_count: KOPI_CIRCLE_LOCATIONS.length,
+    locations: KOPI_CIRCLE_LOCATIONS,
+    discount_text: "20% off all coffee bundles, all day",
+    pct_off: 20,
+    terms: "Available at all seven outlets while stocks last.",
+    valid_from: daysFromNow(-2),
+    valid_until: null,
+    source_post_id: "post-12",
+    source_post_url: "https://www.instagram.com/p/expl12/",
+    created_at: daysFromNow(-2),
   },
 };
 

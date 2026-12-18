@@ -1,3 +1,5 @@
+export const LOCATIONS_PREVIEW_LIMIT = 5;
+
 export const DEAL_CATEGORIES = [
   { key: "food", label: "Food", color: "--color-category-food", icon: "🍜" },
   { key: "skincare", label: "Skincare", color: "--color-category-skincare", icon: "✨" },

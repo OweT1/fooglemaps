@@ -5,7 +5,7 @@ import DealBadge from "../components/DealBadge";
 import BookmarkButton from "../components/BookmarkButton";
 import CenteredMessage from "../components/CenteredMessage";
 import { useDeals } from "../context/DealsContext";
-import { dealDuration, dealStatus, startsIn } from "../utils/deal";
+import { LOCATIONS_PREVIEW_LIMIT, dealDuration, dealStatus, startsIn } from "../utils/deal";
 import { openExternal, useBackButton } from "../telegram/webApp";
 
 export default function DealDetailPage() {
@@ -15,6 +15,7 @@ export default function DealDetailPage() {
   const [deal, setDeal] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [showAllLocations, setShowAllLocations] = useState(false);
 
   useBackButton(
     useCallback(() => {
@@ -33,7 +34,10 @@ export default function DealDetailPage() {
           : await apiFetch(`/deals/${id}`);
         if (cancelled) return;
         if (!data) setError("Deal not found");
-        else setDeal(data);
+        else {
+          setDeal(data);
+          setShowAllLocations(false);
+        }
       } catch (e) {
         if (!cancelled) setError(e.message);
       } finally {
@@ -67,6 +71,9 @@ export default function DealDetailPage() {
   const mappableLocations = (deal.locations || []).filter((loc) => loc.lat != null && loc.lng != null);
   const hasMappableLocation = mappableLocations.length > 0 || (deal.lat != null && deal.lng != null);
   const totalLocationCount = deal.locations?.length || (hasMappableLocation ? 1 : 0);
+  const visibleLocations = showAllLocations
+    ? deal.locations || []
+    : (deal.locations || []).slice(0, LOCATIONS_PREVIEW_LIMIT);
 
   return (
     <div className="px-4 pt-4 pb-8">
@@ -132,7 +139,7 @@ export default function DealDetailPage() {
             </Link>
           </div>
           <div className="flex flex-col gap-2">
-            {deal.locations.map((loc) => {
+            {visibleLocations.map((loc) => {
               const mapsQuery =
                 [loc.venue_name || deal.venue_name, loc.address].filter(Boolean).join(" ") ||
                 (loc.lat != null && loc.lng != null ? `${loc.lat},${loc.lng}` : "");
@@ -162,6 +169,15 @@ export default function DealDetailPage() {
               );
             })}
           </div>
+          {deal.locations.length > LOCATIONS_PREVIEW_LIMIT ? (
+            <button
+              type="button"
+              className="self-start text-xs font-medium text-primary"
+              onClick={() => setShowAllLocations((visible) => !visible)}
+            >
+              {showAllLocations ? "Show less" : "Show more"}
+            </button>
+          ) : null}
         </section>
       ) : null}
 

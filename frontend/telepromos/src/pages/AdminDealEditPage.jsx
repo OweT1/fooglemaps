@@ -4,7 +4,7 @@ import { apiFetch, isDevMode } from "../api";
 import { getFixtureDeal } from "../data/deals";
 import CenteredMessage from "../components/CenteredMessage";
 import { openExternal, useBackButton } from "../telegram/webApp";
-import { DEAL_CATEGORIES } from "../utils/deal";
+import { DEAL_CATEGORIES, LOCATIONS_PREVIEW_LIMIT } from "../utils/deal";
 
 const inputClass =
   "mt-1 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-content placeholder:text-content-muted";
@@ -95,6 +95,7 @@ export default function AdminDealEditPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const [message, setMessage] = useState(null);
+  const [showAllLocations, setShowAllLocations] = useState(false);
 
   useBackButton(
     useCallback(() => {
@@ -117,6 +118,7 @@ export default function AdminDealEditPage() {
         const normalized = { ...data, updated_at: data.updated_at ?? data.created_at ?? null };
         setDeal(normalized);
         setForm(toForm(normalized));
+        setShowAllLocations(false);
       } catch (e) {
         if (!cancelled) setError(e.message);
       } finally {
@@ -149,6 +151,7 @@ export default function AdminDealEditPage() {
       ...prev,
       locations: [...prev.locations, locationToForm(null, deal)],
     }));
+    setShowAllLocations(true);
     setMessage(null);
   }
 
@@ -286,6 +289,10 @@ export default function AdminDealEditPage() {
       </CenteredMessage>
     );
   }
+
+  const visibleLocations = showAllLocations
+    ? form.locations
+    : form.locations.slice(0, LOCATIONS_PREVIEW_LIMIT);
 
   return (
     <div className="px-4 pt-4 pb-8">
@@ -426,8 +433,9 @@ export default function AdminDealEditPage() {
               No locations yet. Deals without coordinates appear in the “no location” list.
             </p>
           ) : (
-            <div className="mt-3 flex flex-col gap-3">
-              {form.locations.map((loc, index) => (
+            <>
+              <div className="mt-3 flex flex-col gap-3">
+                {visibleLocations.map((loc, index) => (
                 <div
                   key={loc.key}
                   className="rounded-md border border-border bg-surface p-3"
@@ -497,8 +505,18 @@ export default function AdminDealEditPage() {
                     </p>
                   </div>
                 </div>
-              ))}
-            </div>
+                ))}
+              </div>
+              {form.locations.length > LOCATIONS_PREVIEW_LIMIT ? (
+                <button
+                  type="button"
+                  className="mt-3 self-start text-xs font-medium text-primary"
+                  onClick={() => setShowAllLocations((visible) => !visible)}
+                >
+                  {showAllLocations ? "Show less" : "Show more"}
+                </button>
+              ) : null}
+            </>
           )}
         </section>
 
