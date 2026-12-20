@@ -192,13 +192,23 @@ async def _discover_brand_outlets(
     is_all_outlets = bool(deal_data.get("applies_to_all_outlets"))
     generic_address = _is_generic_sg_location(deal_data.get("address"))
 
-    # Full brand discovery when we can form a brand query.
-    brand_query = (deal_data.get("outlet_search_query") or brand.default_outlet_search_query or brand.canonical_name or venue_name or "").strip()
-    if brand_query and (is_all_outlets or generic_address or not explicit):
-        # For explicit-partial deals we still do a brand-wide search to seed cache (per product decision).
-        # For non-explicit deals we also do brand-wide search.
+    # Full brand discovery: always try to seed all known brand outlets (TTL controls frequency).
+    # Explicit-partial deals still discover full brand locations, but deal_locations will only
+    # materialize the deal's effective subset.
+    brand_query = (
+        deal_data.get("outlet_search_query")
+        or brand.default_outlet_search_query
+        or brand.canonical_name
+        or venue_name
+        or ""
+    ).strip()
+    if brand_query:
         query = brand_query if "singapore" in brand_query.lower() else f"{brand_query} Singapore"
-        places = await search_places_sg(query, max_results=200)
+        try:
+            places = await search_places_sg(query, max_results=200)
+        except Exception as e:
+            logger.warning("Brand place search failed for '{}': {}", query, e)
+            places = []
         if places:
             outlets = []
             for place in places:
@@ -213,10 +223,11 @@ async def _discover_brand_outlets(
                 if is_in_singapore(outlet.get("lat"), outlet.get("lng")):
                     outlets.append(outlet)
             if outlets:
+                if not brand.default_outlet_search_query and deal_data.get("outlet_search_query"):
+                    brand.default_outlet_search_query = str(deal_data.get("outlet_search_query"))[:500]
                 return outlets, "google_places", False
         if is_all_outlets:
             logger.warning("All-outlets deal for '{}' but place search returned no results", venue_name)
-            # fall through to explicit/fallback seeding
 
     # Explicit locations (seed what we know).
     if explicit:
@@ -226,7 +237,6 @@ async def _discover_brand_outlets(
             if outlet:
                 outlets.append(outlet)
         if outlets:
-            # Not authoritative full brand set; don't deactivate missing.
             return outlets, "explicit", False
 
     # Fallback single location.
@@ -234,7 +244,7 @@ async def _discover_brand_outlets(
     if outlet:
         return [outlet], outlet.get("source") or "post", False
 
-    allow_locationless = bool(is_all_outlets or _is_generic_sg_location(deal_data.get("address")))
+    allow_locationless = bool(is_all_outlets or generic_address)
     return [], "none", allow_locationless
 
 
