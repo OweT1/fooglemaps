@@ -58,14 +58,12 @@ def _make_deal(*, title: str, venue_name: str, deal_data: dict, source_post_id, 
     )
 
 
-async def _resolve_brand_and_locations(
+async def _resolve_brand(
     session: AsyncSession,
     *,
     deal_data: dict,
     caption: str | None,
     venue_name: str,
-    post_lat,
-    post_lng,
 ):
     brand_resolution = await resolve_brand(
         session,
@@ -74,7 +72,18 @@ async def _resolve_brand_and_locations(
         caption=caption,
         outlet_search_query=deal_data.get("outlet_search_query"),
     )
-    brand = brand_resolution.brand
+    return brand_resolution.brand
+
+
+async def _effective_brand_locations(
+    session: AsyncSession,
+    *,
+    brand,
+    deal_data: dict,
+    venue_name: str,
+    post_lat,
+    post_lng,
+):
     brand_locations, allow_locationless = await get_or_refresh_brand_locations(
         session,
         brand=brand,
@@ -83,11 +92,7 @@ async def _resolve_brand_and_locations(
         post_lat=post_lat,
         post_lng=post_lng,
     )
-    effective = select_effective_brand_locations(brand_locations, deal_data)
-    if not effective and brand_locations and not deal_data.get("applies_to_all_outlets"):
-        # If exclusions removed everything, treat as no valid outlets.
-        pass
-    return brand, effective, allow_locationless
+    return select_effective_brand_locations(brand_locations, deal_data), allow_locationless
 
 
 async def _mark_post_duplicate(session: AsyncSession, post: DealPost, *, duplicate_of_deal_id, reason: str, confidence: str | None):
@@ -108,13 +113,11 @@ async def _create_deals_for_post(
     post_lat,
     post_lng,
 ) -> list[Deal]:
-    brand, effective_locations, allow_locationless = await _resolve_brand_and_locations(
+    brand = await _resolve_brand(
         session,
         deal_data=deal_data,
         caption=caption,
         venue_name=venue_name,
-        post_lat=post_lat,
-        post_lng=post_lng,
     )
 
     dedupe = await check_deal_duplicate(
@@ -140,6 +143,14 @@ async def _create_deals_for_post(
         )
         return []
 
+    effective_locations, allow_locationless = await _effective_brand_locations(
+        session,
+        brand=brand,
+        deal_data=deal_data,
+        venue_name=venue_name,
+        post_lat=post_lat,
+        post_lng=post_lng,
+    )
     if not effective_locations and not allow_locationless:
         return []
 
@@ -265,13 +276,11 @@ async def reingest_deal_post(post: DealPost, session: AsyncSession) -> list[Deal
         return []
 
     title = (deal_data.get("title") or venue_name)[:500]
-    brand, effective_locations, allow_locationless = await _resolve_brand_and_locations(
+    brand = await _resolve_brand(
         session,
         deal_data=deal_data,
         caption=data.get("caption"),
         venue_name=venue_name,
-        post_lat=data.get("lat"),
-        post_lng=data.get("lng"),
     )
 
     existing_deals = (
@@ -301,6 +310,14 @@ async def reingest_deal_post(post: DealPost, session: AsyncSession) -> list[Deal
         logger.info("Reingested post {} marked duplicate of {}", post.shortcode, dedupe.matched_deal_id)
         return []
 
+    effective_locations, allow_locationless = await _effective_brand_locations(
+        session,
+        brand=brand,
+        deal_data=deal_data,
+        venue_name=venue_name,
+        post_lat=data.get("lat"),
+        post_lng=data.get("lng"),
+    )
     if not effective_locations and not allow_locationless:
         logger.warning("No resolvable location for reingested post {}, no deals created", post.shortcode)
         post.ingest_status = "no_location"
