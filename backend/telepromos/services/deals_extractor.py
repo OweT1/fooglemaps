@@ -14,6 +14,7 @@ EXTRACTION_PROMPT = """You are a deals extractor for Singapore Instagram caption
 
 Return ONLY valid JSON with these fields:
 - "title": short promotional headline (e.g. "15% off weekday lunch")
+- "brand_name": canonical merchant/brand name (required if the caption advertises a deal). For a single local venue, brand_name can be the same as venue_name.
 - "venue_name": the venue or brand where the deal is available (required if the caption advertises a deal)
 - "category": exactly one of "food", "skincare", "others", "new_openings"
 - "address": any location descriptor (street, mall, neighbourhood, area) mentioned
@@ -29,7 +30,8 @@ Return ONLY valid JSON with these fields:
 - "description": 1-2 sentence summary of the deal
 
 Rules:
-- If the caption is not advertising a deal/promotion, set venue_name to null.
+- If the caption is not advertising a deal/promotion, set brand_name and venue_name to null.
+- brand_name should be the stable merchant/brand identity used across outlets (e.g. "Shake Shack"), not a specific outlet name.
 - Use "new_openings" when the caption announces a newly opened venue or grand opening, even if it is a food or skincare venue.
 - Otherwise use "food" for eateries, cafes, restaurants, hawker stalls and edible products, "skincare" for beauty/skincare/cosmetics products, and "others" for everything else.
 - Prefer explicit dates stating the deal's validity; for "while stocks last" or no end date stated, keep valid_until null.
@@ -61,6 +63,7 @@ class ExtractedLocation(BaseModel):
 
 class ExtractedDeal(BaseModel):
     title: str | None = None
+    brand_name: str | None = None
     venue_name: str | None = None
     category: str | None = None
     address: str | None = None
@@ -179,10 +182,15 @@ def _clamp(data: dict) -> None:
         data["category"] = value if value in DEAL_CATEGORIES else "others"
     else:
         data["category"] = "others"
-    for key in ("title", "venue_name", "discount_text", "outlet_search_query"):
+    for key in ("title", "brand_name", "venue_name", "discount_text", "outlet_search_query"):
         value = data.get(key)
-        if isinstance(value, str) and len(value) > 500:
-            data[key] = value[:500]
+        if isinstance(value, str):
+            value = value.strip()
+            if len(value) > 500:
+                value = value[:500]
+            data[key] = value or None
+    if not data.get("brand_name"):
+        data["brand_name"] = data.get("venue_name")
     pct_off = data.get("pct_off")
     if pct_off is not None:
         try:
