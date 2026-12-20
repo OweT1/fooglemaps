@@ -38,7 +38,13 @@ class AdminDealRow(BaseModel):
     valid_until: Optional[datetime] = None
     terms: Optional[str] = None
     source_post_id: Optional[str] = None
+    source_post_shortcode: Optional[str] = None
     source_post_url: Optional[str] = None
+    source_post_ingest_status: Optional[str] = None
+    source_post_caption: Optional[str] = None
+    source_post_location_name: Optional[str] = None
+    source_post_lat: Optional[float] = None
+    source_post_lng: Optional[float] = None
     created_at: datetime
     updated_at: datetime
 

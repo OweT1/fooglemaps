@@ -23,8 +23,8 @@ async def sync_deal_sources_from_config(session: AsyncSession) -> None:
     existing_usernames = {s.username: s for s in all_sources}
 
     for username in configured_usernames:
-        if username in existing_usernames:
-            source = existing_usernames[username]
+        source = existing_usernames.get(username)
+        if source:
             source.media_source = "instagram"
             if not source.is_active:
                 source.is_active = True
@@ -56,6 +56,22 @@ def _make_deal(*, title: str, venue_name: str, deal_data: dict, source_post_id, 
         terms=deal_data.get("terms"),
         source_post_id=source_post_id,
     )
+
+
+def _store_scraped_post_data(post: DealPost, data: dict) -> None:
+    post.caption = data.get("caption")
+    post.raw_json = data.get("raw_json")
+    post.taken_at = data.get("taken_at")
+    post.location_name = data.get("location_name")
+    post.lat = data.get("lat")
+    post.lng = data.get("lng")
+
+
+def _reset_extraction_state(post: DealPost) -> None:
+    post.ingest_status = "pending"
+    post.duplicate_of_deal_id = None
+    post.dedupe_reason = None
+    post.dedupe_confidence = None
 
 
 async def _resolve_brand(
@@ -102,7 +118,18 @@ async def _mark_post_duplicate(session: AsyncSession, post: DealPost, *, duplica
     post.dedupe_confidence = (confidence or "")[:16] or None
 
 
-async def _create_deals_for_post(
+async def _replace_deal_locations(session: AsyncSession, deal: Deal, locations) -> None:
+    existing_locs = (
+        await session.execute(select(DealLocation).where(DealLocation.deal_id == deal.id))
+    ).scalars().all()
+    for loc in existing_locs:
+        await session.delete(loc)
+    await session.flush()
+    for loc in materialize_deal_locations(deal.id, locations):
+        session.add(loc)
+
+
+async def _apply_extracted_post(
     session: AsyncSession,
     *,
     db_post: DealPost,
@@ -112,7 +139,10 @@ async def _create_deals_for_post(
     title: str,
     post_lat,
     post_lng,
+    existing_deals: list[Deal],
 ) -> list[Deal]:
+    _reset_extraction_state(db_post)
+
     brand = await _resolve_brand(
         session,
         deal_data=deal_data,
@@ -120,11 +150,13 @@ async def _create_deals_for_post(
         venue_name=venue_name,
     )
 
+    ignore_deal_id = existing_deals[0].id if existing_deals else None
     dedupe = await check_deal_duplicate(
         session,
         brand_id=brand.id,
         deal_data=deal_data,
         caption=caption,
+        ignore_deal_id=ignore_deal_id,
     )
     if dedupe.duplicate:
         await _mark_post_duplicate(
@@ -134,6 +166,8 @@ async def _create_deals_for_post(
             reason=dedupe.reason,
             confidence=dedupe.confidence,
         )
+        for deal in existing_deals:
+            await session.delete(deal)
         logger.info(
             "Skipping duplicate deal for post {} brand='{}' matched_deal_id={} reason={}",
             db_post.shortcode,
@@ -152,12 +186,35 @@ async def _create_deals_for_post(
         post_lng=post_lng,
     )
     if not effective_locations and not allow_locationless:
+        db_post.ingest_status = "no_location"
+        for deal in existing_deals:
+            await session.delete(deal)
         return []
 
     primary = effective_locations[0] if effective_locations else None
+    resolved_venue = (primary.venue_name if primary and primary.venue_name else None) or venue_name
+
+    if existing_deals:
+        deal = existing_deals[0]
+        deal.brand_id = brand.id
+        deal.title = title[:500]
+        deal.description = deal_data.get("description")
+        deal.venue_name = resolved_venue[:500]
+        deal.category = deal_data.get("category") or "others"
+        deal.discount_text = deal_data.get("discount_text")
+        deal.pct_off = deal_data.get("pct_off")
+        deal.valid_from = deal_data.get("valid_from")
+        deal.valid_until = deal_data.get("valid_until")
+        deal.terms = deal_data.get("terms")
+        for extra in existing_deals[1:]:
+            await session.delete(extra)
+        await _replace_deal_locations(session, deal, effective_locations)
+        db_post.ingest_status = "ingested"
+        return [deal]
+
     deal = _make_deal(
         title=title,
-        venue_name=(primary.venue_name if primary and primary.venue_name else venue_name),
+        venue_name=resolved_venue,
         deal_data=deal_data,
         source_post_id=db_post.id,
         brand_id=brand.id,
@@ -168,6 +225,30 @@ async def _create_deals_for_post(
         session.add(loc)
     db_post.ingest_status = "ingested"
     return [deal]
+
+
+async def _create_deals_for_post(
+    session: AsyncSession,
+    *,
+    db_post: DealPost,
+    deal_data: dict,
+    caption: str | None,
+    venue_name: str,
+    title: str,
+    post_lat,
+    post_lng,
+) -> list[Deal]:
+    return await _apply_extracted_post(
+        session,
+        db_post=db_post,
+        deal_data=deal_data,
+        caption=caption,
+        venue_name=venue_name,
+        title=title,
+        post_lat=post_lat,
+        post_lng=post_lng,
+        existing_deals=[],
+    )
 
 
 async def ingest_source_posts(source: DealSource, session: AsyncSession, posts_limit: int = 10) -> list[Deal]:
@@ -191,19 +272,17 @@ async def ingest_source_posts(source: DealSource, session: AsyncSession, posts_l
         db_post = DealPost(
             shortcode=shortcode,
             source_id=source.id,
-            caption=data["caption"],
-            raw_json=data["raw_json"],
-            taken_at=data["taken_at"],
             ingest_status="pending",
         )
+        _store_scraped_post_data(db_post, data)
         session.add(db_post)
         await session.flush()
 
         deal_data = {}
-        if data["caption"]:
-            deal_data = await extract_deal_from_caption(data["caption"])
+        if db_post.caption:
+            deal_data = await extract_deal_from_caption(db_post.caption)
 
-        venue_name = deal_data.get("venue_name") or data.get("location_name")
+        venue_name = deal_data.get("venue_name") or db_post.location_name
         if not venue_name:
             logger.debug("No venue extracted for post {}, skipping deal", shortcode)
             db_post.ingest_status = "no_deal"
@@ -214,11 +293,11 @@ async def ingest_source_posts(source: DealSource, session: AsyncSession, posts_l
             session,
             db_post=db_post,
             deal_data=deal_data,
-            caption=data.get("caption"),
+            caption=db_post.caption,
             venue_name=venue_name,
             title=title,
-            post_lat=data.get("lat"),
-            post_lng=data.get("lng"),
+            post_lat=db_post.lat,
+            post_lng=db_post.lng,
         )
         if not created:
             if db_post.ingest_status != "skipped_duplicate":
@@ -239,11 +318,7 @@ async def ingest_source_posts(source: DealSource, session: AsyncSession, posts_l
     return new_deals
 
 
-async def reingest_deal_post(post: DealPost, session: AsyncSession) -> list[Deal]:
-    """Re-fetch and re-extract a single Instagram post, replacing its deal data/locations.
-
-    Preserves the canonical Deal row (and its ID/bookmarks) when one exists.
-    """
+async def rescrape_deal_post(post: DealPost, session: AsyncSession) -> DealPost:
     source = post.source
     if source is None:
         source = await session.get(DealSource, post.source_id)
@@ -254,113 +329,47 @@ async def reingest_deal_post(post: DealPost, session: AsyncSession) -> list[Deal
 
     client = await get_instagram_client()
     data = await client.fetch_post(post.shortcode)
-
-    post.caption = data.get("caption")
-    post.raw_json = data.get("raw_json")
-    post.taken_at = data.get("taken_at")
-    post.ingest_status = "pending"
-    post.duplicate_of_deal_id = None
-    post.dedupe_reason = None
-    post.dedupe_confidence = None
-
+    _store_scraped_post_data(post, data)
+    _reset_extraction_state(post)
     source.last_checked_at = datetime.now(timezone.utc)
+    logger.info("Re-scraped post {} from Instagram", post.shortcode)
+    return post
 
+
+async def reextract_deal_post(post: DealPost, session: AsyncSession) -> list[Deal]:
+    caption = post.caption
     deal_data = {}
-    if data.get("caption"):
-        deal_data = await extract_deal_from_caption(data["caption"])
+    if caption:
+        deal_data = await extract_deal_from_caption(caption)
 
-    venue_name = deal_data.get("venue_name") or data.get("location_name")
+    venue_name = deal_data.get("venue_name") or post.location_name
     if not venue_name:
-        logger.warning("No venue extracted for reingested post {}, no deals created", post.shortcode)
+        _reset_extraction_state(post)
         post.ingest_status = "no_deal"
+        logger.warning("No venue extracted from stored post {}, no deals created", post.shortcode)
         return []
 
     title = (deal_data.get("title") or venue_name)[:500]
-    brand = await _resolve_brand(
-        session,
-        deal_data=deal_data,
-        caption=data.get("caption"),
-        venue_name=venue_name,
-    )
-
     existing_deals = (
         await session.execute(
             select(Deal).where(Deal.source_post_id == post.id).order_by(Deal.created_at.asc())
         )
     ).scalars().all()
-    ignore_deal_id = existing_deals[0].id if existing_deals else None
-
-    dedupe = await check_deal_duplicate(
+    created = await _apply_extracted_post(
         session,
-        brand_id=brand.id,
+        db_post=post,
         deal_data=deal_data,
-        caption=data.get("caption"),
-        ignore_deal_id=ignore_deal_id,
-    )
-    if dedupe.duplicate:
-        await _mark_post_duplicate(
-            session,
-            post,
-            duplicate_of_deal_id=dedupe.matched_deal_id,
-            reason=dedupe.reason,
-            confidence=dedupe.confidence,
-        )
-        for deal in existing_deals:
-            await session.delete(deal)
-        logger.info("Reingested post {} marked duplicate of {}", post.shortcode, dedupe.matched_deal_id)
-        return []
-
-    effective_locations, allow_locationless = await _effective_brand_locations(
-        session,
-        brand=brand,
-        deal_data=deal_data,
+        caption=caption,
         venue_name=venue_name,
-        post_lat=data.get("lat"),
-        post_lng=data.get("lng"),
-    )
-    if not effective_locations and not allow_locationless:
-        logger.warning("No resolvable location for reingested post {}, no deals created", post.shortcode)
-        post.ingest_status = "no_location"
-        for deal in existing_deals:
-            await session.delete(deal)
-        return []
-
-    primary = effective_locations[0] if effective_locations else None
-    if existing_deals:
-        deal = existing_deals[0]
-        deal.brand_id = brand.id
-        deal.title = title[:500]
-        deal.description = deal_data.get("description")
-        deal.venue_name = ((primary.venue_name if primary and primary.venue_name else None) or venue_name)[:500]
-        deal.category = deal_data.get("category") or "others"
-        deal.discount_text = deal_data.get("discount_text")
-        deal.pct_off = deal_data.get("pct_off")
-        deal.valid_from = deal_data.get("valid_from")
-        deal.valid_until = deal_data.get("valid_until")
-        deal.terms = deal_data.get("terms")
-        for extra in existing_deals[1:]:
-            await session.delete(extra)
-        existing_locs = (
-            await session.execute(select(DealLocation).where(DealLocation.deal_id == deal.id))
-        ).scalars().all()
-        for loc in existing_locs:
-            await session.delete(loc)
-        await session.flush()
-        for loc in materialize_deal_locations(deal.id, effective_locations):
-            session.add(loc)
-        post.ingest_status = "ingested"
-        return [deal]
-
-    deal = _make_deal(
         title=title,
-        venue_name=((primary.venue_name if primary and primary.venue_name else None) or venue_name),
-        deal_data=deal_data,
-        source_post_id=post.id,
-        brand_id=brand.id,
+        post_lat=post.lat,
+        post_lng=post.lng,
+        existing_deals=list(existing_deals),
     )
-    session.add(deal)
-    await session.flush()
-    for loc in materialize_deal_locations(deal.id, effective_locations):
-        session.add(loc)
-    post.ingest_status = "ingested"
-    return [deal]
+    logger.info("Re-extracted post {} from stored data: {} deal row(s)", post.shortcode, len(created))
+    return created
+
+
+async def reingest_deal_post(post: DealPost, session: AsyncSession) -> list[Deal]:
+    await rescrape_deal_post(post, session)
+    return await reextract_deal_post(post, session)

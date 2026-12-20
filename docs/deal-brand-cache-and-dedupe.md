@@ -1,6 +1,7 @@
 # Deal Brands, Location Cache, and Deduplication
 
-> **Status: Implemented** — migration `0014_brand_cache_and_dedupe.py`
+> **Status: Implemented** — migrations `0014_brand_cache_and_dedupe.py` and
+> `0015_deal_post_location_metadata.py`
 
 This document describes the remodel of TelePromos deal ingestion from
 one-off venue extraction to brand-owned outlets, reusable location caching, and
@@ -101,6 +102,10 @@ support lookup by brand plus normalized address/name.
 | `deal_posts` | `duplicate_of_deal_id` | Existing active deal matched by dedupe |
 | `deal_posts` | `dedupe_reason` | Short LLM/exclusion reason |
 | `deal_posts` | `dedupe_confidence` | `high` / `medium` / `low` when returned by the LLM |
+| `deal_posts` | `caption` | Stored Instagram caption used by extraction/dedupe without refetching |
+| `deal_posts` | `raw_json` | Original scraped payload, kept for audit and backfill |
+| `deal_posts` | `location_name` | Instagram location name captured at scrape time |
+| `deal_posts` | `lat` / `lng` | Instagram post coordinates captured at scrape time |
 
 `deal_locations` remains the effective snapshot consumed by the Mini App. The
 public deal schemas and map query were not changed.
@@ -160,8 +165,8 @@ The matched post is persisted with `ingest_status='skipped_duplicate'`, the
 matched deal ID, reason, and confidence. This makes duplicate decisions
 auditable instead of silently discarding posts.
 
-On reingest, the current deal's own ID is excluded from candidates so a post
-can be refreshed without matching itself.
+On re-extract/re-ingest, the current deal's own ID is excluded from candidates
+so a post can be refreshed without matching itself.
 
 ## Brand outlet cache
 
@@ -212,8 +217,34 @@ This supports "all outlets except X" without storing negative rows per deal.
 
 Selected outlets are copied into `deal_locations` with their
 `brand_location_id`, name, address, place ID, and geometry. Existing deals are
-not rewritten when the brand cache refreshes. A reingest or admin save is what
+not rewritten when the brand cache refreshes. A re-extract or admin save is what
 changes a deal's effective location snapshot.
+
+## One-off scraping and re-extraction
+
+Instagram scraping happens when a source ingestion runs and when an admin
+explicitly requests a re-scrape. Re-extracting from stored data never calls
+Instagram. The stored caption, raw payload, location name, and coordinates from
+the last scrape are used instead.
+
+The services are split in
+`backend/telepromos/services/deals_ingestor.py`:
+
+| Function | Network access | Effect |
+| --- | --- | --- |
+| `ingest_source_posts()` | Fetches creator posts | Creates `DealPost` rows, stores scraped data, then extracts deals for new posts |
+| `rescrape_deal_post()` | Fetches one Instagram post | Updates stored caption/metadata and marks the post `pending`; does not change deals |
+| `reextract_deal_post()` | None | Re-runs extraction, dedupe, brand resolution, and location materialization from stored data; replaces deals for that post |
+| `reingest_deal_post()` | Fetches one Instagram post | Compatibility wrapper: rescrape followed by re-extract |
+
+Re-extraction preserves the canonical `Deal` ID and bookmarks when one deal
+exists, deletes extra deal rows, and clears prior dedupe state before checking
+duplicates again. If LLM extraction fails to find a venue, existing deals are
+left untouched and the post is marked `no_deal`.
+
+Migration `0015_deal_post_location_metadata.py` adds the stored location fields
+and backfills them from `raw_json` so older posts can be re-extracted without a
+new Instagram fetch.
 
 ## Admin workflow
 
@@ -223,6 +254,9 @@ changes a deal's effective location snapshot.
 | --- | --- |
 | `GET /api/admin/deals/{id}/brand-locations` | List active cached outlets for the deal's brand, with `included` and `deal_location_id` flags |
 | `PATCH /api/admin/deals/{id}` | Save deal fields and effective locations |
+| `POST /api/admin/deals/{id}/rescrape` | Fetch the source post from Instagram and update stored caption/metadata only |
+| `POST /api/admin/deals/{id}/reextract` | Rebuild deals from stored caption/metadata without contacting Instagram |
+| `POST /api/admin/deals/{id}/reingest` | Compatibility action that rescrapes and then re-extracts |
 
 The PATCH accepts:
 
@@ -255,6 +289,16 @@ The brand cache itself is never mutated by admin edits.
 The "Selected for this deal" list shows both kinds so admins can see the
 effective snapshot that will be saved.
 
+`AdminDealsPage.jsx` exposes two explicit post actions for deals with a source
+post:
+
+- **Re-scrape from IG** — updates only the stored Instagram data.
+- **Re-extract from stored info** — rebuilds deal fields and effective locations
+  without an Instagram request.
+
+The legacy combined re-ingest remains available as an API but is no longer the
+primary admin action.
+
 ## Migration and backfill
 
 Migration `0014_brand_cache_and_dedupe.py`:
@@ -272,6 +316,11 @@ Migration `0014_brand_cache_and_dedupe.py`:
 
 The backfill intentionally avoids fuzzy group creation. Future ingests use full
 brand resolution and may merge/refine brands over time.
+
+Migration `0015_deal_post_location_metadata.py` adds nullable
+`location_name`, `lat`, and `lng` columns to `deal_posts` and backfills them from
+the stored `raw_json` payload. This lets re-extraction reuse Instagram location
+metadata captured during the original scrape.
 
 ## Operational notes
 
@@ -291,7 +340,7 @@ brand resolution and may merge/refine brands over time.
 
 | Area | Files |
 | --- | --- |
-| Migration | `backend/alembic/versions/0014_brand_cache_and_dedupe.py` |
+| Migration | `backend/alembic/versions/0014_brand_cache_and_dedupe.py`, `0015_deal_post_location_metadata.py` |
 | Models | `backend/telepromos/models/DealBrand.py`, `DealBrandLocation.py`, `Deal.py`, `DealLocation.py`, `DealPost.py` |
 | Extraction | `backend/telepromos/services/deals_extractor.py` |
 | Brand resolution | `backend/telepromos/services/brands.py` |
@@ -301,6 +350,7 @@ brand resolution and may merge/refine brands over time.
 | Admin API | `backend/telepromos/routers/deals_admin.py` |
 | Schemas | `backend/telepromos/schemas/admin.py`, `backend/telepromos/schemas/deal.py` |
 | Admin UI | `frontend/telepromos/src/pages/AdminDealEditPage.jsx`, `AdminDealsPage.jsx` |
+| Scripts | `backend/scripts/reingest_suspicious_centroid.py` |
 
 ## Verification
 
@@ -310,6 +360,7 @@ Backend:
 cd backend
 python3 -m py_compile \
   alembic/versions/0014_brand_cache_and_dedupe.py \
+  alembic/versions/0015_deal_post_location_metadata.py \
   telepromos/services/brands.py \
   telepromos/services/brand_locations.py \
   telepromos/services/deals_deduper.py \
@@ -335,3 +386,6 @@ Manual checks:
 4. In admin, toggle brand locations and add a custom location; after save,
    reopen the deal and confirm the effective rows are unchanged from what was
    selected.
+5. Use **Re-extract from stored info** and confirm no Instagram request is made.
+6. Use **Re-scrape from IG**, confirm the stored caption/metadata changes, then
+   re-extract to apply it.

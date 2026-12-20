@@ -24,6 +24,13 @@ class DealPostRow(BaseModel):
     shortcode: str
     caption: Optional[str] = None
     taken_at: Optional[datetime] = None
+    location_name: Optional[str] = None
+    lat: Optional[float] = None
+    lng: Optional[float] = None
+    ingest_status: str = "ingested"
+    duplicate_of_deal_id: Optional[str] = None
+    dedupe_reason: Optional[str] = None
+    dedupe_confidence: Optional[str] = None
     created_at: Optional[datetime] = None
 
 

@@ -4,29 +4,7 @@ import { apiFetch, isDevMode } from "../api";
 import { getFixtureDeal } from "../data/deals";
 import CenteredMessage from "../components/CenteredMessage";
 import { openExternal, useBackButton } from "../telegram/webApp";
-import { DEAL_CATEGORIES, LOCATIONS_PREVIEW_LIMIT } from "../utils/deal";
-
-function OutletsChevron({ expanded }) {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      className={`h-3.5 w-3.5 shrink-0 text-content-muted transition-transform ${
-        expanded ? "rotate-180" : ""
-      }`}
-    >
-      <path strokeLinecap="round" strokeLinejoin="round" d="m6 9 6 6 6-6" />
-    </svg>
-  );
-}
-
-function handleOutletsBoxClick(event, canToggle, toggle) {
-  if (!canToggle || event.target.closest("button, a, input, textarea, select, label")) return;
-  toggle();
-}
+import { DEAL_CATEGORIES } from "../utils/deal";
 
 const inputClass =
   "mt-1 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-content placeholder:text-content-muted";
@@ -132,7 +110,6 @@ export default function AdminDealEditPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const [message, setMessage] = useState(null);
-  const [showAllLocations, setShowAllLocations] = useState(false);
 
   useBackButton(
     useCallback(() => {
@@ -165,7 +142,6 @@ export default function AdminDealEditPage() {
         setDeal(normalized);
         setForm(toForm(normalized));
         setBrandLocations(Array.isArray(brandLocs) ? brandLocs : []);
-        setShowAllLocations(false);
         setLocationTab("picker");
       } catch (e) {
         if (!cancelled) setError(e.message);
@@ -200,7 +176,6 @@ export default function AdminDealEditPage() {
       locations: [...prev.locations, newManualLocation(deal)],
     }));
     setLocationTab("manual");
-    setShowAllLocations(true);
     setMessage(null);
   }
 
@@ -401,11 +376,6 @@ export default function AdminDealEditPage() {
       </CenteredMessage>
     );
   }
-
-  const canToggleLocations = form.locations.length > LOCATIONS_PREVIEW_LIMIT;
-  const visibleLocations = showAllLocations
-    ? form.locations
-    : form.locations.slice(0, LOCATIONS_PREVIEW_LIMIT);
 
   return (
     <div className="px-4 pt-4 pb-8">

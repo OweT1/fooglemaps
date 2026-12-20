@@ -73,6 +73,13 @@ async def admin_posts(
             shortcode=p.shortcode,
             caption=p.caption,
             taken_at=p.taken_at,
+            location_name=p.location_name,
+            lat=p.lat,
+            lng=p.lng,
+            ingest_status=p.ingest_status,
+            duplicate_of_deal_id=str(p.duplicate_of_deal_id) if p.duplicate_of_deal_id else None,
+            dedupe_reason=p.dedupe_reason,
+            dedupe_confidence=p.dedupe_confidence,
             created_at=p.created_at,
         )
         for p in res.scalars().all()

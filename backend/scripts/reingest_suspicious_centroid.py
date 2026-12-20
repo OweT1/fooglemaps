@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One-time: re-ingest deals that have locations at the suspicious SG centroid.
+"""One-time: re-extract stored posts whose deals have the suspicious SG centroid.
 
 Usage (from backend/):
   uv run python scripts/reingest_suspicious_centroid.py --dry-run
@@ -25,7 +25,7 @@ from commons.db import get_db_session  # noqa: E402
 from commons.db.session import close_session_factory  # noqa: E402
 from commons.logger import logger  # noqa: E402
 from telepromos.models import Deal, DealLocation, DealPost  # noqa: E402
-from telepromos.services.deals_ingestor import reingest_deal_post  # noqa: E402
+from telepromos.services.deals_ingestor import reextract_deal_post  # noqa: E402
 
 SUSPICIOUS_CENTER = (1.2931, 103.8558)
 DEFAULT_TOLERANCE = 0.000
@@ -134,7 +134,7 @@ async def main(dry_run: bool, tolerance: float) -> int:
                     failed += 1
                     continue
                 try:
-                    created = await reingest_deal_post(post, session)
+                    created = await reextract_deal_post(post, session)
                     await session.commit()
                     ok += 1
                     print(
