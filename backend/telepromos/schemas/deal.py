@@ -88,6 +88,7 @@ class DealLocationUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: Optional[str] = None
+    brand_location_id: Optional[str] = None
     venue_name: Optional[str] = None
     address: Optional[str] = None
     lat: Optional[float] = Field(default=None, ge=-90, le=90)
@@ -112,6 +113,7 @@ class DealUpdate(BaseModel):
     lat: Optional[float] = Field(default=None, ge=-90, le=90)
     lng: Optional[float] = Field(default=None, ge=-180, le=180)
     locations: Optional[list[DealLocationUpdate]] = None
+    selected_brand_location_ids: Optional[list[str]] = None
     discount_text: Optional[str] = None
     pct_off: Optional[int] = Field(default=None, ge=0, le=100)
     valid_from: Optional[datetime] = None
