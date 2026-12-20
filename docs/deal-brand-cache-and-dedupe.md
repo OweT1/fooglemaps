@@ -246,6 +246,24 @@ Migration `0015_deal_post_location_metadata.py` adds the stored location fields
 and backfills them from `raw_json` so older posts can be re-extracted without a
 new Instagram fetch.
 
+### Batch re-extraction
+
+`backend/scripts/reextract_active_deals.py` re-extracts all active deals from
+their stored posts without contacting Instagram. Active means `valid_until` is
+null or in the future, matching the Mini App and dedupe filters. Deals that
+share a source post are processed once, and active deals without a source post
+are reported and skipped.
+
+Run from `backend/`:
+
+```bash
+uv run python scripts/reextract_active_deals.py --dry-run
+uv run python scripts/reextract_active_deals.py
+```
+
+Each post is committed separately; failures are logged and counted so remaining
+posts continue.
+
 ## Admin workflow
 
 ### API
@@ -350,7 +368,7 @@ metadata captured during the original scrape.
 | Admin API | `backend/telepromos/routers/deals_admin.py` |
 | Schemas | `backend/telepromos/schemas/admin.py`, `backend/telepromos/schemas/deal.py` |
 | Admin UI | `frontend/telepromos/src/pages/AdminDealEditPage.jsx`, `AdminDealsPage.jsx` |
-| Scripts | `backend/scripts/reingest_suspicious_centroid.py` |
+| Scripts | `backend/scripts/reextract_active_deals.py`, `backend/scripts/reingest_suspicious_centroid.py` |
 
 ## Verification
 
