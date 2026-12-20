@@ -233,7 +233,11 @@ async def _discover_brand_outlets(
     if explicit:
         outlets = []
         for loc in explicit:
-            outlet = await _geocode_explicit_location(venue_name, loc)
+            try:
+                outlet = await _geocode_explicit_location(venue_name, loc)
+            except Exception as e:
+                logger.warning("Failed to geocode explicit location for '{}': {}", venue_name, e)
+                continue
             if outlet:
                 outlets.append(outlet)
         if outlets:
@@ -260,19 +264,28 @@ async def get_or_refresh_brand_locations(
 ) -> tuple[list[DealBrandLocation], bool]:
     existing = await load_brand_locations(session, brand.id)
     fresh = is_brand_locations_fresh(brand, has_locations=bool(existing))
+    is_all_outlets = bool(deal_data.get("applies_to_all_outlets"))
+    generic_address = _is_generic_sg_location(deal_data.get("address"))
+    wants_full_brand_refresh = is_all_outlets or generic_address or not [loc for loc in (deal_data.get("locations") or []) if isinstance(loc, dict) and (loc.get("venue_name") or loc.get("address"))]
+    cache_is_partial = (brand.locations_source in {None, "", "explicit", "post", "none"})
 
-    if fresh and not force_refresh:
+    # If cache is fresh but only partial (seeded from explicit/post), allow full refresh when this deal needs brand-wide coverage.
+    if fresh and not force_refresh and not (cache_is_partial and wants_full_brand_refresh):
         logger.info("Using cached brand locations for '{}' ({} outlets)", brand.canonical_name, len(existing))
         # Additive seed: if deal has explicit locations not in cache, geocode and add them.
         explicit = [loc for loc in (deal_data.get("locations") or []) if isinstance(loc, dict) and (loc.get("venue_name") or loc.get("address"))]
         if explicit:
             new_outlets = []
             for loc in explicit:
-                outlet = await _geocode_explicit_location(venue_name, loc)
+                try:
+                    outlet = await _geocode_explicit_location(venue_name, loc)
+                except Exception as e:
+                    logger.warning("Failed to geocode explicit location for '{}' during cache seed: {}", venue_name, e)
+                    continue
                 if outlet and not any(_same_outlet(row, outlet) for row in existing):
                     new_outlets.append(outlet)
             if new_outlets:
-                await upsert_brand_locations(session, brand=brand, outlets=new_outlets, source="explicit", deactivate_missing=False)
+                await upsert_brand_locations(session, brand=brand, outlets=new_outlets, source=brand.locations_source or "explicit", deactivate_missing=False)
                 existing = await load_brand_locations(session, brand.id)
         return existing, False
 

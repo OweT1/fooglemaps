@@ -51,6 +51,7 @@ function emptyLocationDraft(deal) {
 function normalizeLocation(location) {
   return {
     ...(location.id ? { id: location.id } : {}),
+    ...(location.brand_location_id ? { brand_location_id: location.brand_location_id } : {}),
     venue_name: location.venue_name ?? null,
     address: location.address ?? null,
     lat: location.lat ?? null,

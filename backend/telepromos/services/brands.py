@@ -64,17 +64,20 @@ async def _search_candidates(session: AsyncSession, normalized_name: str) -> lis
 
 
 async def _create_brand(session: AsyncSession, *, name: str, normalized_name: str, search_query: str | None) -> DealBrand:
+    existing = await _get_by_normalized_name(session, normalized_name)
+    if existing:
+        return existing
     brand = DealBrand(
         canonical_name=name[:500],
         normalized_name=normalized_name[:500],
         default_outlet_search_query=search_query[:500] if isinstance(search_query, str) and search_query else None,
     )
-    session.add(brand)
     try:
-        await session.flush()
+        async with session.begin_nested():
+            session.add(brand)
+            await session.flush()
         return brand
     except IntegrityError:
-        await session.rollback()
         existing = await _get_by_normalized_name(session, normalized_name)
         if existing is None:
             raise
