@@ -26,9 +26,18 @@ class DealPost(Base):
     taken_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    ingest_status: Mapped[str] = mapped_column(
+        String(32), nullable=False, server_default="ingested", default="ingested"
+    )
+    duplicate_of_deal_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        ForeignKey("deals.id", ondelete="SET NULL"), nullable=True
+    )
+    dedupe_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    dedupe_confidence: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
 
     source: Mapped["DealSource"] = relationship(back_populates="posts")
     deals: Mapped[list["Deal"]] = relationship(back_populates="source_post")
+    duplicate_of_deal: Mapped[Optional["Deal"]] = relationship(foreign_keys=[duplicate_of_deal_id])

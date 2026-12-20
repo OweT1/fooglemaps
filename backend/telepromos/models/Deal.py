@@ -15,6 +15,9 @@ class Deal(Base):
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, server_default=func.gen_random_uuid()
     )
+    brand_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        ForeignKey("deal_brands.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     title: Mapped[str] = mapped_column(String(500), nullable=False)
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     venue_name: Mapped[str] = mapped_column(String(500), nullable=False)
@@ -38,6 +41,7 @@ class Deal(Base):
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
 
+    brand: Mapped[Optional["DealBrand"]] = relationship(back_populates="deals")
     source_post: Mapped[Optional["DealPost"]] = relationship(back_populates="deals")
     locations: Mapped[list["DealLocation"]] = relationship(
         back_populates="deal", cascade="all, delete-orphan"

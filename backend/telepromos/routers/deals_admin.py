@@ -11,8 +11,8 @@ from sqlalchemy.orm import selectinload
 
 from commons.db import get_db_session
 from commons.logger import logger
-from telepromos.models import Deal, DealLocation, DealPost, DealSource
-from telepromos.schemas import AdminDealDetail, AdminDealLocationRow, AdminDealRow, AdminSourceRow, DealUpdate, IngestionRequest, IngestionRunRow
+from telepromos.models import Deal, DealBrand, DealBrandLocation, DealLocation, DealPost, DealSource
+from telepromos.schemas import AdminBrandLocationRow, AdminDealDetail, AdminDealLocationRow, AdminDealRow, AdminSourceRow, DealUpdate, IngestionRequest, IngestionRunRow
 from telepromos.services import enqueue_ingestion_run, reingest_deal_post, sync_deal_sources_from_config
 from telepromos.telegram_auth import get_current_admin_user
 
@@ -21,6 +21,10 @@ router = APIRouter(prefix="/api/admin/deals", tags=["admin-deals"])
 
 _location_geometry = cast(
     DealLocation.geom,
+    Geometry(geometry_type="POINT", srid=4326, spatial_index=False),
+)
+_brand_location_geometry = cast(
+    DealBrandLocation.geom,
     Geometry(geometry_type="POINT", srid=4326, spatial_index=False),
 )
 
@@ -41,15 +45,16 @@ def _geom_from_coords(lat, lng):
 async def _get_admin_deal(session: AsyncSession, deal_id: str):
     deal_uuid = _deal_uuid(deal_id)
     result = await session.execute(
-        select(Deal, DealPost.shortcode)
+        select(Deal, DealPost.shortcode, DealBrand.canonical_name.label("brand_name"))
         .outerjoin(DealPost, DealPost.id == Deal.source_post_id)
+        .outerjoin(DealBrand, DealBrand.id == Deal.brand_id)
         .where(Deal.id == deal_uuid)
     )
     row = result.first()
     if not row:
         raise HTTPException(status_code=404, detail="Deal not found")
-    deal, source_shortcode = row
-    return deal_uuid, deal, source_shortcode
+    deal, source_shortcode, brand_name = row
+    return deal_uuid, deal, source_shortcode, brand_name
 
 
 async def _load_locations(session: AsyncSession, deal_ids: list[UUID]):
@@ -74,10 +79,12 @@ def _serialize(
     deal: Deal,
     source_shortcode,
     location_rows: list,
+    brand_name: str | None = None,
 ) -> AdminDealDetail:
     locations = [
         AdminDealLocationRow(
             id=str(loc.id),
+            brand_location_id=str(loc.brand_location_id) if loc.brand_location_id else None,
             venue_name=loc.venue_name,
             address=loc.address,
             lat=float(lat) if lat is not None else None,
@@ -92,6 +99,8 @@ def _serialize(
     primary_loc = primary[0] if primary else None
     return AdminDealDetail(
         id=str(deal.id),
+        brand_id=str(deal.brand_id) if deal.brand_id else None,
+        brand_name=brand_name,
         title=deal.title,
         description=deal.description,
         venue_name=(primary_loc.venue_name if primary_loc else None) or deal.venue_name,
@@ -128,8 +137,10 @@ async def list_admin_deals(
     offset: int = Query(0, ge=0),
     session: AsyncSession = Depends(get_db_session),
 ):
-    stmt = select(Deal, DealPost.shortcode).outerjoin(
-        DealPost, DealPost.id == Deal.source_post_id
+    stmt = (
+        select(Deal, DealPost.shortcode, DealBrand.canonical_name.label("brand_name"))
+        .outerjoin(DealPost, DealPost.id == Deal.source_post_id)
+        .outerjoin(DealBrand, DealBrand.id == Deal.brand_id)
     )
 
     if q and q.strip():
@@ -138,6 +149,7 @@ async def list_admin_deals(
             or_(
                 Deal.title.ilike(pattern),
                 Deal.venue_name.ilike(pattern),
+                DealBrand.canonical_name.ilike(pattern),
                 Deal.locations.any(
                     or_(
                         DealLocation.venue_name.ilike(pattern),
@@ -165,10 +177,10 @@ async def list_admin_deals(
         stmt.order_by(Deal.created_at.desc()).limit(limit).offset(offset)
     )
     deal_rows = result.all()
-    locations = await _load_locations(session, [deal.id for deal, _ in deal_rows])
+    locations = await _load_locations(session, [deal.id for deal, *_ in deal_rows])
     return [
-        _serialize(deal, source_shortcode, locations.get(deal.id, []))
-        for deal, source_shortcode in deal_rows
+        _serialize(deal, source_shortcode, locations.get(deal.id, []), brand_name)
+        for deal, source_shortcode, brand_name in deal_rows
     ]
 
 
@@ -198,9 +210,65 @@ async def get_admin_deal(
     deal_id: str,
     session: AsyncSession = Depends(get_db_session),
 ):
-    _, deal, source_shortcode = await _get_admin_deal(session, deal_id)
+    _, deal, source_shortcode, brand_name = await _get_admin_deal(session, deal_id)
     locations = await _load_locations(session, [deal.id])
-    return _serialize(deal, source_shortcode, locations.get(deal.id, []))
+    return _serialize(deal, source_shortcode, locations.get(deal.id, []), brand_name)
+
+
+@router.get(
+    "/{deal_id}/brand-locations",
+    response_model=list[AdminBrandLocationRow],
+    dependencies=[Depends(get_current_admin_user)],
+)
+async def get_admin_deal_brand_locations(
+    deal_id: str,
+    session: AsyncSession = Depends(get_db_session),
+):
+    _, deal, _source_shortcode, _brand_name = await _get_admin_deal(session, deal_id)
+    if not deal.brand_id:
+        return []
+
+    loc_rows = await session.execute(
+        select(
+            DealLocation.id,
+            DealLocation.brand_location_id,
+        ).where(DealLocation.deal_id == deal.id)
+    )
+    included_by_brand_location: dict[UUID, str] = {}
+    for deal_location_id, brand_location_id in loc_rows.all():
+        if brand_location_id:
+            included_by_brand_location[brand_location_id] = str(deal_location_id)
+
+    result = await session.execute(
+        select(
+            DealBrandLocation,
+            geo_func.ST_Y(_brand_location_geometry).label("lat"),
+            geo_func.ST_X(_brand_location_geometry).label("lng"),
+        )
+        .where(
+            DealBrandLocation.brand_id == deal.brand_id,
+            DealBrandLocation.is_active.is_(True),
+        )
+        .order_by(DealBrandLocation.created_at.asc(), DealBrandLocation.id.asc())
+    )
+
+    rows: list[AdminBrandLocationRow] = []
+    for loc, lat, lng in result.all():
+        deal_location_id = included_by_brand_location.get(loc.id)
+        rows.append(
+            AdminBrandLocationRow(
+                id=str(loc.id),
+                venue_name=loc.venue_name,
+                address=loc.address,
+                lat=float(lat) if lat is not None else None,
+                lng=float(lng) if lng is not None else None,
+                place_id=loc.place_id,
+                is_active=bool(loc.is_active),
+                included=deal_location_id is not None,
+                deal_location_id=deal_location_id,
+            )
+        )
+    return rows
 
 
 @router.patch("/{deal_id}", response_model=AdminDealDetail, dependencies=[Depends(get_current_admin_user)])
@@ -209,9 +277,10 @@ async def update_admin_deal(
     payload: DealUpdate,
     session: AsyncSession = Depends(get_db_session),
 ):
-    deal_uuid, deal, source_shortcode = await _get_admin_deal(session, deal_id)
+    deal_uuid, deal, source_shortcode, brand_name = await _get_admin_deal(session, deal_id)
     provided = payload.model_dump(exclude_unset=True)
     values = dict(provided)
+    selected_brand_location_ids = values.pop("selected_brand_location_ids", None)
     locations_payload = values.pop("locations", None)
     address = values.pop("address", None)
     lat = values.pop("lat", None)
@@ -223,7 +292,68 @@ async def update_admin_deal(
     if effective_from and effective_until and effective_from > effective_until:
         raise HTTPException(status_code=400, detail="valid_from must be before valid_until")
 
-    if locations_payload is not None:
+    if selected_brand_location_ids is not None:
+        if not deal.brand_id:
+            raise HTTPException(status_code=400, detail="Deal has no brand to select locations from")
+        parsed_ids: list[UUID] = []
+        for raw in selected_brand_location_ids:
+            try:
+                parsed_ids.append(UUID(str(raw)))
+            except ValueError:
+                raise HTTPException(status_code=400, detail=f"Invalid brand location id: {raw}")
+        brand_rows = (
+            await session.execute(
+                select(DealBrandLocation)
+                .where(
+                    DealBrandLocation.brand_id == deal.brand_id,
+                    DealBrandLocation.id.in_(parsed_ids),
+                    DealBrandLocation.is_active.is_(True),
+                )
+            )
+        ).scalars().all()
+        by_id = {row.id: row for row in brand_rows}
+        missing = [str(i) for i in parsed_ids if i not in by_id]
+        if missing:
+            raise HTTPException(status_code=400, detail=f"Unknown brand locations for deal brand: {missing[0]}")
+
+        existing_locs = (
+            await session.execute(select(DealLocation).where(DealLocation.deal_id == deal.id))
+        ).scalars().all()
+        for loc in existing_locs:
+            await session.delete(loc)
+        await session.flush()
+        for loc_id in parsed_ids:
+            src = by_id[loc_id]
+            session.add(
+                DealLocation(
+                    deal_id=deal.id,
+                    brand_location_id=src.id,
+                    venue_name=src.venue_name,
+                    address=src.address,
+                    place_id=src.place_id,
+                    geom=src.geom,
+                )
+            )
+        # Manual locations (not tied to brand cache) can be appended via locations payload.
+        for item in (locations_payload or []):
+            item_values = item if isinstance(item, dict) else item.model_dump()
+            if item_values.get("brand_location_id"):
+                continue
+            has_any = any(item_values.get(k) not in (None, "") for k in ("venue_name", "address", "lat", "lng"))
+            if not has_any:
+                continue
+            session.add(
+                DealLocation(
+                    deal_id=deal.id,
+                    brand_location_id=None,
+                    venue_name=((item_values.get("venue_name") or deal.venue_name) or "")[:500] or None,
+                    address=item_values.get("address"),
+                    place_id=item_values.get("place_id"),
+                    geom=_geom_from_coords(item_values.get("lat"), item_values.get("lng")),
+                )
+            )
+
+    elif locations_payload is not None:
         existing_locs = (
             await session.execute(
                 select(DealLocation).where(DealLocation.deal_id == deal.id)
@@ -234,9 +364,12 @@ async def update_admin_deal(
         await session.flush()
         for item in locations_payload:
             item_values = item if isinstance(item, dict) else item.model_dump()
+            brand_location_id = item_values.get("brand_location_id")
+            parsed_brand_location_id = UUID(str(brand_location_id)) if brand_location_id else None
             session.add(
                 DealLocation(
                     deal_id=deal.id,
+                    brand_location_id=parsed_brand_location_id,
                     venue_name=(item_values.get("venue_name") or deal.venue_name)[:500],
                     address=item_values.get("address"),
                     place_id=item_values.get("place_id"),
@@ -262,14 +395,13 @@ async def update_admin_deal(
 
     for key, value in values.items():
         if key == "address":
-            # stored on deal_locations
             continue
         setattr(deal, key, value)
 
     await session.commit()
     await session.refresh(deal)
     locations = await _load_locations(session, [deal.id])
-    return _serialize(deal, source_shortcode, locations.get(deal.id, []))
+    return _serialize(deal, source_shortcode, locations.get(deal.id, []), brand_name)
 
 
 @router.post("/ingest", response_model=IngestionRunRow, status_code=202, dependencies=[Depends(get_current_admin_user)])

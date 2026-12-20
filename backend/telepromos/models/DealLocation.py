@@ -19,6 +19,9 @@ class DealLocation(Base):
     deal_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("deals.id", ondelete="CASCADE"), nullable=False, index=True
     )
+    brand_location_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        ForeignKey("deal_brand_locations.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     venue_name: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     address: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     place_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
@@ -30,3 +33,4 @@ class DealLocation(Base):
     )
 
     deal: Mapped["Deal"] = relationship(back_populates="locations")
+    brand_location: Mapped[Optional["DealBrandLocation"]] = relationship()
