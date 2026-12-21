@@ -5,9 +5,10 @@ from commons.logger import logger
 
 # Free Nemotron models on OpenRouter, tried in order when extraction fails.
 OPENROUTER_EXTRACTION_MODELS: list[str] = [
+    "nvidia/nemotron-3.5-super-vl:free",
     "nvidia/nemotron-3-ultra-550b-a55b:free",
-    "nvidia/nemotron-3-super-120b-a12b:free",
     "nvidia/nemotron-3.5-lightning:free",
+    "openrouter/free"
 ]
 
 # Reasoning models are slow; keep per-request timeout tighter than the OpenAI
