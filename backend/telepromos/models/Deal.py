@@ -42,7 +42,10 @@ class Deal(Base):
     )
 
     brand: Mapped[Optional["DealBrand"]] = relationship(back_populates="deals")
-    source_post: Mapped[Optional["DealPost"]] = relationship(back_populates="deals")
+    source_post: Mapped[Optional["DealPost"]] = relationship(
+        back_populates="deals",
+        foreign_keys=[source_post_id],
+    )
     locations: Mapped[list["DealLocation"]] = relationship(
         back_populates="deal", cascade="all, delete-orphan"
     )

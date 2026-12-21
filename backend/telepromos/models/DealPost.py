@@ -42,5 +42,12 @@ class DealPost(Base):
     )
 
     source: Mapped["DealSource"] = relationship(back_populates="posts")
-    deals: Mapped[list["Deal"]] = relationship(back_populates="source_post")
-    duplicate_of_deal: Mapped[Optional["Deal"]] = relationship(foreign_keys=[duplicate_of_deal_id])
+    deals: Mapped[list["Deal"]] = relationship(
+        back_populates="source_post",
+        foreign_keys="Deal.source_post_id",
+        primaryjoin="DealPost.id==Deal.source_post_id",
+    )
+    duplicate_of_deal: Mapped[Optional["Deal"]] = relationship(
+        foreign_keys=[duplicate_of_deal_id],
+        primaryjoin="DealPost.duplicate_of_deal_id==Deal.id",
+    )
