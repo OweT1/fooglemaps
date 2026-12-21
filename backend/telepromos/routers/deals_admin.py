@@ -1,16 +1,15 @@
-from datetime import datetime, timezone
 from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from geoalchemy2 import Geometry, functions as geo_func
-from geoalchemy2.elements import WKTElement
 from sqlalchemy import cast, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from commons.db import get_db_session
 from commons.logger import logger
+from telepromos.helpers import build_point_wkt, utc_now
 from telepromos.models import Deal, DealBrand, DealBrandLocation, DealLocation, DealPost, DealSource
 from telepromos.schemas import AdminBrandLocationRow, AdminDealDetail, AdminDealLocationRow, AdminDealRow, AdminSourceRow, DealUpdate, IngestionRequest, IngestionRunRow
 from telepromos.services import (
@@ -40,12 +39,6 @@ def _deal_uuid(deal_id: str) -> UUID:
         return UUID(deal_id)
     except ValueError:
         raise HTTPException(status_code=404, detail="Deal not found")
-
-
-def _geom_from_coords(lat, lng):
-    if lat is None or lng is None:
-        return None
-    return WKTElement(f"POINT({lng} {lat})", srid=4326)
 
 
 async def _get_admin_deal(session: AsyncSession, deal_id: str):
@@ -174,7 +167,7 @@ async def list_admin_deals(
     if category:
         stmt = stmt.where(Deal.category == category)
 
-    now = datetime.now(timezone.utc)
+    now = utc_now()
     if status == "active":
         stmt = stmt.where(
             or_(Deal.valid_from.is_(None), Deal.valid_from <= now),
@@ -361,7 +354,7 @@ async def update_admin_deal(
                     venue_name=((item_values.get("venue_name") or deal.venue_name) or "")[:500] or None,
                     address=item_values.get("address"),
                     place_id=item_values.get("place_id"),
-                    geom=_geom_from_coords(item_values.get("lat"), item_values.get("lng")),
+                    geom=build_point_wkt(item_values.get("lat"), item_values.get("lng")),
                 )
             )
 
@@ -385,7 +378,7 @@ async def update_admin_deal(
                     venue_name=(item_values.get("venue_name") or deal.venue_name)[:500],
                     address=item_values.get("address"),
                     place_id=item_values.get("place_id"),
-                    geom=_geom_from_coords(item_values.get("lat"), item_values.get("lng")),
+                    geom=build_point_wkt(item_values.get("lat"), item_values.get("lng")),
                 )
             )
     elif "lat" in provided or venue_name is not None or "address" in provided:
@@ -399,7 +392,7 @@ async def update_admin_deal(
             loc = DealLocation(deal_id=deal.id)
             session.add(loc)
         if "lat" in provided:
-            loc.geom = _geom_from_coords(lat, lng)
+            loc.geom = build_point_wkt(lat, lng)
         if venue_name is not None:
             loc.venue_name = venue_name[:500]
         if "address" in provided:

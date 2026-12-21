@@ -1,6 +1,4 @@
 import json
-from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from sqlalchemy import or_, select
@@ -8,17 +6,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from commons.llm import OPENROUTER_EXTRACTION_MODELS, get_async_openrouter_client
 from commons.logger import logger
+from telepromos.helpers import parse_json_object, utc_now
 from telepromos.models import Deal, DealPost
-
-
-@dataclass
-class DealDedupeResult:
-    duplicate: bool
-    matched_deal_id: UUID | None = None
-    reason: str = ""
-    confidence: str | None = None
-    candidates_checked: int = 0
-    llm_called: bool = False
+from telepromos.schemas import DealDedupeResult
 
 
 def _serialize_deal(deal: Deal, post: DealPost | None) -> dict:
@@ -43,7 +33,7 @@ async def _load_active_candidates(
     ignore_deal_id: UUID | None = None,
     limit: int = 30,
 ) -> list[tuple[Deal, DealPost | None]]:
-    now = datetime.now(timezone.utc)
+    now = utc_now()
     stmt = (
         select(Deal, DealPost)
         .outerjoin(DealPost, DealPost.id == Deal.source_post_id)
@@ -56,26 +46,6 @@ async def _load_active_candidates(
         stmt = stmt.where(Deal.id != ignore_deal_id)
     result = await session.execute(stmt)
     return [(deal, post) for deal, post in result.all()]
-
-
-def _parse_json(text: str | None) -> dict:
-    if not text or not text.strip():
-        raise ValueError("Empty LLM response")
-    stripped = text.strip()
-    if stripped.startswith("```"):
-        stripped = stripped.strip("`")
-        if stripped[:4].lower() == "json":
-            stripped = stripped[4:].strip()
-    try:
-        data = json.loads(stripped)
-    except json.JSONDecodeError:
-        start, end = stripped.find("{"), stripped.rfind("}")
-        if start == -1 or end <= start:
-            raise
-        data = json.loads(stripped[start : end + 1])
-    if not isinstance(data, dict):
-        raise ValueError("Expected JSON object")
-    return data
 
 
 async def check_deal_duplicate(
@@ -145,7 +115,7 @@ Input JSON:
             )
             if not resp.choices:
                 continue
-            data = _parse_json(resp.choices[0].message.content)
+            data = parse_json_object(resp.choices[0].message.content)
             duplicate = data.get("duplicate") is True
             confidence = str(data.get("confidence") or "").lower() or None
             reason = str(data.get("reason") or "")

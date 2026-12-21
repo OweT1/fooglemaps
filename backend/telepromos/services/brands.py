@@ -1,27 +1,19 @@
 import re
-from dataclasses import dataclass
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from commons.logger import logger
+from telepromos.helpers import parse_json_object
 from telepromos.models import DealBrand
+from telepromos.schemas import BrandResolution
 
 
 AUTO_MATCH_THRESHOLD = 0.92
 AMBIGUOUS_MIN_THRESHOLD = 0.75
 AUTO_MATCH_GAP = 0.03
 MAX_CANDIDATES = 5
-
-
-@dataclass
-class BrandResolution:
-    brand: DealBrand
-    matched: bool
-    similarity: float | None = None
-    reason: str = ""
-    used_llm: bool = False
 
 
 def normalize_brand_name(name: str | None) -> str:
@@ -111,8 +103,6 @@ Caption excerpt: {(caption or '')[:500]}
     except Exception:
         return None, "llm_unavailable"
 
-    import json
-
     for model in OPENROUTER_EXTRACTION_MODELS[:2]:
         try:
             resp = await client.chat.completions.create(
@@ -128,9 +118,7 @@ Caption excerpt: {(caption or '')[:500]}
             if not resp.choices:
                 continue
             content = (resp.choices[0].message.content or "").strip()
-            data = json.loads(content)
-            if not isinstance(data, dict):
-                continue
+            data = parse_json_object(content)
             same = data.get("same_brand")
             confidence = str(data.get("confidence") or "").lower()
             reason = str(data.get("reason") or "")

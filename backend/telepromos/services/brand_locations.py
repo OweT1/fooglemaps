@@ -1,25 +1,25 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta, timezone
 from typing import Any
 
-from geoalchemy2 import WKTElement
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from commons.geocoder import _is_suspicious_centroid, geocode_location, is_in_singapore, resolve_place, search_places_sg
 from commons.logger import logger
+from telepromos.helpers import (
+    build_point_wkt,
+    explicit_location_hints,
+    is_generic_sg_location,
+    location_dicts,
+    location_hint_matches,
+    same_outlet,
+    utc_now,
+)
 from telepromos.models import DealBrand, DealBrandLocation, DealLocation
 
 BRAND_LOCATION_TTL_DAYS = 90
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
-
-
-def _norm(value: str | None) -> str:
-    return " ".join((value or "").casefold().split()).strip()
 
 
 def is_brand_locations_fresh(brand: DealBrand, *, has_locations: bool) -> bool:
@@ -28,40 +28,7 @@ def is_brand_locations_fresh(brand: DealBrand, *, has_locations: bool) -> bool:
     fetched_at = brand.locations_fetched_at
     if fetched_at.tzinfo is None:
         fetched_at = fetched_at.replace(tzinfo=timezone.utc)
-    return fetched_at >= (_now() - timedelta(days=BRAND_LOCATION_TTL_DAYS))
-
-
-def _is_generic_sg_location(address: str | None) -> bool:
-    if not address:
-        return False
-    value = address.strip().lower().rstrip(".")
-    if value in {"singapore", "sg", "singapore, singapore"}:
-        return True
-    generic_markers = (
-        "islandwide",
-        "island wide",
-        "multiple locations",
-        "various locations",
-        "nationwide",
-        "all participating",
-    )
-    if any(marker in value for marker in generic_markers):
-        return True
-    if "all " in value and any(token in value for token in ("outlet", "store", "location", "branch")):
-        return True
-    return False
-
-
-def build_geom(lat: float | None, lng: float | None):
-    if lat is None or lng is None:
-        return None
-    return WKTElement(f"POINT({lng} {lat})", srid=4326)
-
-
-def _same_outlet(row: DealBrandLocation, outlet: dict) -> bool:
-    if outlet.get("place_id") and row.place_id:
-        return str(row.place_id) == str(outlet["place_id"])
-    return _norm(row.address) == _norm(outlet.get("address")) and _norm(row.venue_name) == _norm(outlet.get("venue_name"))
+    return fetched_at >= (utc_now() - timedelta(days=BRAND_LOCATION_TTL_DAYS))
 
 
 async def load_brand_locations(session: AsyncSession, brand_id) -> list[DealBrandLocation]:
@@ -87,13 +54,13 @@ async def upsert_brand_locations(
     existing = list(existing)
     by_place_id = {str(r.place_id): r for r in existing if r.place_id}
     matched_ids: set = set()
-    now = _now()
+    now = utc_now()
 
     for outlet in outlets:
         place_id = str(outlet["place_id"]) if outlet.get("place_id") else None
         row = by_place_id.get(place_id) if place_id else None
         if row is None:
-            row = next((r for r in existing if r.id not in matched_ids and _same_outlet(r, outlet)), None)
+            row = next((r for r in existing if r.id not in matched_ids and same_outlet(r, outlet)), None)
         if row is None:
             row = DealBrandLocation(brand_id=brand.id)
             session.add(row)
@@ -101,7 +68,7 @@ async def upsert_brand_locations(
         row.venue_name = (outlet.get("venue_name") or brand.canonical_name or "")[:500] or None
         row.address = outlet.get("address")
         row.place_id = place_id
-        row.geom = build_geom(outlet.get("lat"), outlet.get("lng"))
+        row.geom = build_point_wkt(outlet.get("lat"), outlet.get("lng"))
         row.is_active = True
         row.source = outlet.get("source") or source
         row.last_seen_at = now
@@ -136,7 +103,7 @@ async def _geocode_explicit_location(venue_name: str, loc: dict) -> dict | None:
             loc_address = geocoded_address
     if lat is None or lng is None:
         return None
-    if _is_generic_sg_location(loc_address) and _is_suspicious_centroid(float(lat), float(lng)):
+    if is_generic_sg_location(loc_address) and _is_suspicious_centroid(float(lat), float(lng)):
         return None
     outlet = {
         "venue_name": loc_venue,
@@ -164,7 +131,7 @@ async def _resolve_fallback_outlet(venue_name: str, deal_data: dict, post_lat, p
                 address = place.get("address")
     if lat is None or lng is None:
         return None
-    if _is_generic_sg_location(address) and _is_suspicious_centroid(float(lat), float(lng)):
+    if is_generic_sg_location(address) and _is_suspicious_centroid(float(lat), float(lng)):
         return None
     outlet = {
         "venue_name": venue_name,
@@ -188,9 +155,9 @@ async def _discover_brand_outlets(
     post_lng,
 ) -> tuple[list[dict[str, Any]], str, bool]:
     """Return (outlets, source, allow_locationless). Attempts full brand discovery."""
-    explicit = [loc for loc in (deal_data.get("locations") or []) if isinstance(loc, dict) and (loc.get("venue_name") or loc.get("address"))]
+    explicit = explicit_location_hints(deal_data)
     is_all_outlets = bool(deal_data.get("applies_to_all_outlets"))
-    generic_address = _is_generic_sg_location(deal_data.get("address"))
+    generic_address = is_generic_sg_location(deal_data.get("address"))
 
     # Full brand discovery: always try to seed all known brand outlets (TTL controls frequency).
     # Explicit-partial deals still discover full brand locations, but deal_locations will only
@@ -265,15 +232,15 @@ async def get_or_refresh_brand_locations(
     existing = await load_brand_locations(session, brand.id)
     fresh = is_brand_locations_fresh(brand, has_locations=bool(existing))
     is_all_outlets = bool(deal_data.get("applies_to_all_outlets"))
-    generic_address = _is_generic_sg_location(deal_data.get("address"))
-    wants_full_brand_refresh = is_all_outlets or generic_address or not [loc for loc in (deal_data.get("locations") or []) if isinstance(loc, dict) and (loc.get("venue_name") or loc.get("address"))]
+    generic_address = is_generic_sg_location(deal_data.get("address"))
+    wants_full_brand_refresh = is_all_outlets or generic_address or not explicit_location_hints(deal_data)
     cache_is_partial = (brand.locations_source in {None, "", "explicit", "post", "none"})
 
     # If cache is fresh but only partial (seeded from explicit/post), allow full refresh when this deal needs brand-wide coverage.
     if fresh and not force_refresh and not (cache_is_partial and wants_full_brand_refresh):
         logger.info("Using cached brand locations for '{}' ({} outlets)", brand.canonical_name, len(existing))
         # Additive seed: if deal has explicit locations not in cache, geocode and add them.
-        explicit = [loc for loc in (deal_data.get("locations") or []) if isinstance(loc, dict) and (loc.get("venue_name") or loc.get("address"))]
+        explicit = explicit_location_hints(deal_data)
         if explicit:
             new_outlets = []
             for loc in explicit:
@@ -282,7 +249,7 @@ async def get_or_refresh_brand_locations(
                 except Exception as e:
                     logger.warning("Failed to geocode explicit location for '{}' during cache seed: {}", venue_name, e)
                     continue
-                if outlet and not any(_same_outlet(row, outlet) for row in existing):
+                if outlet and not any(same_outlet(row, outlet) for row in existing):
                     new_outlets.append(outlet)
             if new_outlets:
                 await upsert_brand_locations(session, brand=brand, outlets=new_outlets, source=brand.locations_source or "explicit", deactivate_missing=False)
@@ -298,12 +265,12 @@ async def get_or_refresh_brand_locations(
             session, brand=brand, outlets=outlets, source=source, deactivate_missing=deactivate_missing,
         )
         # If we did a full brand search but deal also had explicit locations not returned, seed them additively.
-        explicit = [loc for loc in (deal_data.get("locations") or []) if isinstance(loc, dict) and (loc.get("venue_name") or loc.get("address"))]
+        explicit = explicit_location_hints(deal_data)
         if explicit and source == "google_places":
             extra = []
             for loc in explicit:
                 outlet = await _geocode_explicit_location(venue_name, loc)
-                if outlet and not any(_same_outlet(row, outlet) for row in existing):
+                if outlet and not any(same_outlet(row, outlet) for row in existing):
                     extra.append(outlet)
             if extra:
                 await upsert_brand_locations(session, brand=brand, outlets=extra, source="explicit", deactivate_missing=False)
@@ -314,30 +281,10 @@ async def get_or_refresh_brand_locations(
         logger.warning("Brand location refresh returned no outlets for '{}'; using stale cache", brand.canonical_name)
         return existing, allow_locationless
 
-    brand.locations_fetched_at = _now()
+    brand.locations_fetched_at = utc_now()
     brand.locations_source = "none"
     await session.flush()
     return [], allow_locationless
-
-
-def _matches_location_hint(outlet: DealBrandLocation, hint: dict) -> bool:
-    hint_place = hint.get("place_id")
-    if hint_place and outlet.place_id and str(hint_place) == str(outlet.place_id):
-        return True
-    h_addr = _norm(hint.get("address"))
-    h_name = _norm(hint.get("venue_name"))
-    o_addr = _norm(outlet.address)
-    o_name = _norm(outlet.venue_name)
-    if h_addr and o_addr and (h_addr == o_addr or h_addr in o_addr or o_addr in h_addr):
-        if not h_name or not o_name or h_name == o_name or h_name in o_name or o_name in h_name:
-            return True
-        # same address but different venue name - still likely same outlet
-        return True
-    if h_name and o_name and (h_name == o_name or h_name in o_name or o_name in h_name):
-        # name-only match is weak; accept only when one side lacks address
-        if not h_addr or not o_addr:
-            return True
-    return False
 
 
 def select_effective_brand_locations(
@@ -347,14 +294,14 @@ def select_effective_brand_locations(
     if not brand_locations:
         return []
 
-    excluded = [loc for loc in (deal_data.get("excluded_locations") or []) if isinstance(loc, dict)]
-    included = [loc for loc in (deal_data.get("locations") or []) if isinstance(loc, dict)]
+    excluded = location_dicts(deal_data, "excluded_locations")
+    included = location_dicts(deal_data, "locations")
     applies_all = bool(deal_data.get("applies_to_all_outlets"))
 
     selected = list(brand_locations)
 
     if included and not applies_all:
-        matched = [row for row in brand_locations if any(_matches_location_hint(row, hint) for hint in included)]
+        matched = [row for row in brand_locations if any(location_hint_matches(row, hint) for hint in included)]
         if matched:
             selected = matched
         else:
@@ -362,7 +309,7 @@ def select_effective_brand_locations(
             selected = list(brand_locations)
 
     if excluded:
-        selected = [row for row in selected if not any(_matches_location_hint(row, hint) for hint in excluded)]
+        selected = [row for row in selected if not any(location_hint_matches(row, hint) for hint in excluded)]
 
     return selected
 

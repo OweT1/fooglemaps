@@ -1,14 +1,12 @@
 import asyncio
-import json
-from datetime import datetime
-
-from pydantic import BaseModel, Field
 
 from commons.llm import (
     get_async_openrouter_client,
     OPENROUTER_EXTRACTION_MODELS
 )
 from commons.logger import logger
+from telepromos.helpers import parse_json_object
+from telepromos.schemas import ExtractedDeal
 
 EXTRACTION_PROMPT = """You are a deals extractor for Singapore Instagram captions. Given a caption, extract the promotion/deal being advertised.
 
@@ -56,58 +54,7 @@ BACKOFF_BASE_SECONDS = 2.0
 BACKOFF_MAX_SECONDS = 16.0
 
 
-class ExtractedLocation(BaseModel):
-    venue_name: str | None = None
-    address: str | None = None
-
-
-class ExtractedDeal(BaseModel):
-    title: str | None = None
-    brand_name: str | None = None
-    venue_name: str | None = None
-    category: str | None = None
-    address: str | None = None
-    locations: list[ExtractedLocation] = Field(default_factory=list)
-    excluded_locations: list[ExtractedLocation] = Field(default_factory=list)
-    applies_to_all_outlets: bool = False
-    outlet_search_query: str | None = None
-    discount_text: str | None = None
-    pct_off: int | None = None
-    valid_from: datetime | None = None
-    valid_until: datetime | None = None
-    terms: str | None = None
-    description: str | None = None
-
-
 _EMPTY_RESULT: dict = {}
-
-
-def _parse_json(text: str | None) -> dict:
-    if not text or not text.strip():
-        raise ValueError("Empty LLM response")
-
-    stripped = text.strip()
-    if stripped.startswith("```"):
-        stripped = stripped.strip("`")
-        if stripped[:3].lower() == "json":
-            stripped = stripped[3:].lstrip("\n")
-
-    try:
-        data = json.loads(stripped)
-    except json.JSONDecodeError:
-        # Reasoning models sometimes wrap the object in prose; retry on the
-        # outermost braces before giving up on this attempt.
-        start, end = stripped.find("{"), stripped.rfind("}")
-        if start == -1 or end <= start:
-            raise ValueError(f"Unparseable LLM response: {stripped[:150]!r}")
-        try:
-            data = json.loads(stripped[start : end + 1])
-        except json.JSONDecodeError as e:
-            raise ValueError(f"Unparseable LLM response: {stripped[:150]!r}") from e
-
-    if not isinstance(data, dict):
-        raise ValueError(f"Expected JSON object, got {type(data).__name__}")
-    return data
 
 
 async def extract_deal_from_caption(caption: str) -> dict:
@@ -149,7 +96,7 @@ async def extract_deal_from_caption(caption: str) -> dict:
                 if not resp.choices:
                     raise ValueError("LLM returned no choices")
                 data = ExtractedDeal.model_validate(
-                    _parse_json(resp.choices[0].message.content)
+                    parse_json_object(resp.choices[0].message.content)
                 ).model_dump()
                 _clamp(data)
                 logger.debug("Extracted deal with {}: {}", model, data)

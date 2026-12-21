@@ -11,7 +11,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -23,12 +22,13 @@ from sqlalchemy import or_, select  # noqa: E402
 from commons.db import get_db_session  # noqa: E402
 from commons.db.session import close_session_factory  # noqa: E402
 from commons.logger import logger  # noqa: E402
+from telepromos.helpers import utc_now  # noqa: E402
 from telepromos.models import Deal, DealPost  # noqa: E402
 from telepromos.services.deals_ingestor import reextract_deal_post  # noqa: E402
 
 
 async def main(dry_run: bool) -> int:
-    now = datetime.now(timezone.utc)
+    now = utc_now()
     db = get_db_session()
     try:
         session = await anext(db)

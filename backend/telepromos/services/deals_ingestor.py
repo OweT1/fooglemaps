@@ -1,11 +1,15 @@
-from datetime import datetime, timezone
-
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from commons import settings
 from commons.instagram import get_instagram_client
 from commons.logger import logger
+from telepromos.helpers import (
+    apply_deal_fields,
+    reset_extraction_state,
+    store_scraped_post_data,
+    utc_now,
+)
 from telepromos.models import Deal, DealLocation, DealPost, DealSource
 
 from .brand_locations import get_or_refresh_brand_locations, materialize_deal_locations, select_effective_brand_locations
@@ -40,38 +44,6 @@ async def sync_deal_sources_from_config(session: AsyncSession) -> None:
             logger.info("De-activated deal source (removed from config): {}", username)
 
     await session.commit()
-
-
-def _make_deal(*, title: str, venue_name: str, deal_data: dict, source_post_id, brand_id):
-    return Deal(
-        brand_id=brand_id,
-        title=title[:500],
-        description=deal_data.get("description"),
-        venue_name=venue_name[:500],
-        category=deal_data.get("category") or "others",
-        discount_text=deal_data.get("discount_text"),
-        pct_off=deal_data.get("pct_off"),
-        valid_from=deal_data.get("valid_from"),
-        valid_until=deal_data.get("valid_until"),
-        terms=deal_data.get("terms"),
-        source_post_id=source_post_id,
-    )
-
-
-def _store_scraped_post_data(post: DealPost, data: dict) -> None:
-    post.caption = data.get("caption")
-    post.raw_json = data.get("raw_json")
-    post.taken_at = data.get("taken_at")
-    post.location_name = data.get("location_name")
-    post.lat = data.get("lat")
-    post.lng = data.get("lng")
-
-
-def _reset_extraction_state(post: DealPost) -> None:
-    post.ingest_status = "pending"
-    post.duplicate_of_deal_id = None
-    post.dedupe_reason = None
-    post.dedupe_confidence = None
 
 
 async def _resolve_brand(
@@ -141,7 +113,7 @@ async def _apply_extracted_post(
     post_lng,
     existing_deals: list[Deal],
 ) -> list[Deal]:
-    _reset_extraction_state(db_post)
+    reset_extraction_state(db_post)
 
     brand = await _resolve_brand(
         session,
@@ -196,23 +168,22 @@ async def _apply_extracted_post(
 
     if existing_deals:
         deal = existing_deals[0]
-        deal.brand_id = brand.id
-        deal.title = title[:500]
-        deal.description = deal_data.get("description")
-        deal.venue_name = resolved_venue[:500]
-        deal.category = deal_data.get("category") or "others"
-        deal.discount_text = deal_data.get("discount_text")
-        deal.pct_off = deal_data.get("pct_off")
-        deal.valid_from = deal_data.get("valid_from")
-        deal.valid_until = deal_data.get("valid_until")
-        deal.terms = deal_data.get("terms")
+        apply_deal_fields(
+            deal,
+            title=title,
+            venue_name=resolved_venue,
+            deal_data=deal_data,
+            brand_id=brand.id,
+        )
         for extra in existing_deals[1:]:
             await session.delete(extra)
         await _replace_deal_locations(session, deal, effective_locations)
         db_post.ingest_status = "ingested"
         return [deal]
 
-    deal = _make_deal(
+    deal = Deal()
+    apply_deal_fields(
+        deal,
         title=title,
         venue_name=resolved_venue,
         deal_data=deal_data,
@@ -274,7 +245,7 @@ async def ingest_source_posts(source: DealSource, session: AsyncSession, posts_l
             source_id=source.id,
             ingest_status="pending",
         )
-        _store_scraped_post_data(db_post, data)
+        store_scraped_post_data(db_post, data)
         session.add(db_post)
         await session.flush()
 
@@ -313,7 +284,7 @@ async def ingest_source_posts(source: DealSource, session: AsyncSession, posts_l
             venue_name,
         )
 
-    source.last_checked_at = datetime.now(timezone.utc)
+    source.last_checked_at = utc_now()
     logger.info("Finished deal ingestion for {}: {} new deals", username, len(new_deals))
     return new_deals
 
@@ -329,9 +300,9 @@ async def rescrape_deal_post(post: DealPost, session: AsyncSession) -> DealPost:
 
     client = await get_instagram_client()
     data = await client.fetch_post(post.shortcode)
-    _store_scraped_post_data(post, data)
-    _reset_extraction_state(post)
-    source.last_checked_at = datetime.now(timezone.utc)
+    store_scraped_post_data(post, data)
+    reset_extraction_state(post)
+    source.last_checked_at = utc_now()
     logger.info("Re-scraped post {} from Instagram", post.shortcode)
     return post
 
@@ -344,7 +315,7 @@ async def reextract_deal_post(post: DealPost, session: AsyncSession) -> list[Dea
 
     venue_name = deal_data.get("venue_name") or post.location_name
     if not venue_name:
-        _reset_extraction_state(post)
+        reset_extraction_state(post)
         post.ingest_status = "no_deal"
         logger.warning("No venue extracted from stored post {}, no deals created", post.shortcode)
         return []

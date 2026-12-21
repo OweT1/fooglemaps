@@ -27,6 +27,9 @@ from .ingestion import (
     RetryIngestionStatus,
 )
 from .bookmark import BookmarkState
+from .brands import BrandResolution
+from .dedupe import DealDedupeResult
+from .extraction import ExtractedDeal, ExtractedLocation
 from .notifications import UpdateNotifications
 
 __all__ = [
@@ -55,5 +58,9 @@ __all__ = [
     "IngestionStatus",
     "RetryIngestionStatus",
     "BookmarkState",
+    "BrandResolution",
+    "DealDedupeResult",
+    "ExtractedDeal",
+    "ExtractedLocation",
     "UpdateNotifications",
 ]
