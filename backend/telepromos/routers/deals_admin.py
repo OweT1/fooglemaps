@@ -1,19 +1,24 @@
-from datetime import datetime, timezone
 from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from geoalchemy2 import Geometry, functions as geo_func
-from geoalchemy2.elements import WKTElement
 from sqlalchemy import cast, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from commons.db import get_db_session
 from commons.logger import logger
-from telepromos.models import Deal, DealLocation, DealPost, DealSource
-from telepromos.schemas import AdminDealDetail, AdminDealLocationRow, AdminDealRow, AdminSourceRow, DealUpdate, IngestionRequest, IngestionRunRow
-from telepromos.services import enqueue_ingestion_run, reingest_deal_post, sync_deal_sources_from_config
+from telepromos.helpers import build_point_wkt, utc_now
+from telepromos.models import Deal, DealBrand, DealBrandLocation, DealLocation, DealPost, DealSource
+from telepromos.schemas import AdminBrandLocationRow, AdminDealDetail, AdminDealLocationRow, AdminDealRow, AdminSourceRow, DealUpdate, IngestionRequest, IngestionRunRow
+from telepromos.services import (
+    enqueue_ingestion_run,
+    reextract_deal_post,
+    reingest_deal_post,
+    rescrape_deal_post,
+    sync_deal_sources_from_config,
+)
 from telepromos.telegram_auth import get_current_admin_user
 
 router = APIRouter(prefix="/api/admin/deals", tags=["admin-deals"])
@@ -21,6 +26,10 @@ router = APIRouter(prefix="/api/admin/deals", tags=["admin-deals"])
 
 _location_geometry = cast(
     DealLocation.geom,
+    Geometry(geometry_type="POINT", srid=4326, spatial_index=False),
+)
+_brand_location_geometry = cast(
+    DealBrandLocation.geom,
     Geometry(geometry_type="POINT", srid=4326, spatial_index=False),
 )
 
@@ -32,24 +41,19 @@ def _deal_uuid(deal_id: str) -> UUID:
         raise HTTPException(status_code=404, detail="Deal not found")
 
 
-def _geom_from_coords(lat, lng):
-    if lat is None or lng is None:
-        return None
-    return WKTElement(f"POINT({lng} {lat})", srid=4326)
-
-
 async def _get_admin_deal(session: AsyncSession, deal_id: str):
     deal_uuid = _deal_uuid(deal_id)
     result = await session.execute(
-        select(Deal, DealPost.shortcode)
+        select(Deal, DealPost, DealBrand.canonical_name.label("brand_name"))
         .outerjoin(DealPost, DealPost.id == Deal.source_post_id)
+        .outerjoin(DealBrand, DealBrand.id == Deal.brand_id)
         .where(Deal.id == deal_uuid)
     )
     row = result.first()
     if not row:
         raise HTTPException(status_code=404, detail="Deal not found")
-    deal, source_shortcode = row
-    return deal_uuid, deal, source_shortcode
+    deal, source_post, brand_name = row
+    return deal_uuid, deal, source_post, brand_name
 
 
 async def _load_locations(session: AsyncSession, deal_ids: list[UUID]):
@@ -72,12 +76,14 @@ async def _load_locations(session: AsyncSession, deal_ids: list[UUID]):
 
 def _serialize(
     deal: Deal,
-    source_shortcode,
+    source_post: DealPost | None,
     location_rows: list,
+    brand_name: str | None = None,
 ) -> AdminDealDetail:
     locations = [
         AdminDealLocationRow(
             id=str(loc.id),
+            brand_location_id=str(loc.brand_location_id) if loc.brand_location_id else None,
             venue_name=loc.venue_name,
             address=loc.address,
             lat=float(lat) if lat is not None else None,
@@ -92,6 +98,8 @@ def _serialize(
     primary_loc = primary[0] if primary else None
     return AdminDealDetail(
         id=str(deal.id),
+        brand_id=str(deal.brand_id) if deal.brand_id else None,
+        brand_name=brand_name,
         title=deal.title,
         description=deal.description,
         venue_name=(primary_loc.venue_name if primary_loc else None) or deal.venue_name,
@@ -111,9 +119,15 @@ def _serialize(
         valid_until=deal.valid_until,
         terms=deal.terms,
         source_post_id=str(deal.source_post_id) if deal.source_post_id else None,
+        source_post_shortcode=source_post.shortcode if source_post else None,
         source_post_url=(
-            f"https://www.instagram.com/p/{source_shortcode}/" if source_shortcode else None
+            f"https://www.instagram.com/p/{source_post.shortcode}/" if source_post else None
         ),
+        source_post_ingest_status=source_post.ingest_status if source_post else None,
+        source_post_caption=source_post.caption if source_post else None,
+        source_post_location_name=source_post.location_name if source_post else None,
+        source_post_lat=source_post.lat if source_post else None,
+        source_post_lng=source_post.lng if source_post else None,
         created_at=deal.created_at,
         updated_at=deal.updated_at,
     )
@@ -128,8 +142,10 @@ async def list_admin_deals(
     offset: int = Query(0, ge=0),
     session: AsyncSession = Depends(get_db_session),
 ):
-    stmt = select(Deal, DealPost.shortcode).outerjoin(
-        DealPost, DealPost.id == Deal.source_post_id
+    stmt = (
+        select(Deal, DealPost, DealBrand.canonical_name.label("brand_name"))
+        .outerjoin(DealPost, DealPost.id == Deal.source_post_id)
+        .outerjoin(DealBrand, DealBrand.id == Deal.brand_id)
     )
 
     if q and q.strip():
@@ -138,6 +154,7 @@ async def list_admin_deals(
             or_(
                 Deal.title.ilike(pattern),
                 Deal.venue_name.ilike(pattern),
+                DealBrand.canonical_name.ilike(pattern),
                 Deal.locations.any(
                     or_(
                         DealLocation.venue_name.ilike(pattern),
@@ -150,7 +167,7 @@ async def list_admin_deals(
     if category:
         stmt = stmt.where(Deal.category == category)
 
-    now = datetime.now(timezone.utc)
+    now = utc_now()
     if status == "active":
         stmt = stmt.where(
             or_(Deal.valid_from.is_(None), Deal.valid_from <= now),
@@ -165,10 +182,10 @@ async def list_admin_deals(
         stmt.order_by(Deal.created_at.desc()).limit(limit).offset(offset)
     )
     deal_rows = result.all()
-    locations = await _load_locations(session, [deal.id for deal, _ in deal_rows])
+    locations = await _load_locations(session, [deal.id for deal, *_ in deal_rows])
     return [
-        _serialize(deal, source_shortcode, locations.get(deal.id, []))
-        for deal, source_shortcode in deal_rows
+        _serialize(deal, source_post, locations.get(deal.id, []), brand_name)
+        for deal, source_post, brand_name in deal_rows
     ]
 
 
@@ -198,9 +215,65 @@ async def get_admin_deal(
     deal_id: str,
     session: AsyncSession = Depends(get_db_session),
 ):
-    _, deal, source_shortcode = await _get_admin_deal(session, deal_id)
+    _, deal, source_post, brand_name = await _get_admin_deal(session, deal_id)
     locations = await _load_locations(session, [deal.id])
-    return _serialize(deal, source_shortcode, locations.get(deal.id, []))
+    return _serialize(deal, source_post, locations.get(deal.id, []), brand_name)
+
+
+@router.get(
+    "/{deal_id}/brand-locations",
+    response_model=list[AdminBrandLocationRow],
+    dependencies=[Depends(get_current_admin_user)],
+)
+async def get_admin_deal_brand_locations(
+    deal_id: str,
+    session: AsyncSession = Depends(get_db_session),
+):
+    _, deal, _source_post, _brand_name = await _get_admin_deal(session, deal_id)
+    if not deal.brand_id:
+        return []
+
+    loc_rows = await session.execute(
+        select(
+            DealLocation.id,
+            DealLocation.brand_location_id,
+        ).where(DealLocation.deal_id == deal.id)
+    )
+    included_by_brand_location: dict[UUID, str] = {}
+    for deal_location_id, brand_location_id in loc_rows.all():
+        if brand_location_id:
+            included_by_brand_location[brand_location_id] = str(deal_location_id)
+
+    result = await session.execute(
+        select(
+            DealBrandLocation,
+            geo_func.ST_Y(_brand_location_geometry).label("lat"),
+            geo_func.ST_X(_brand_location_geometry).label("lng"),
+        )
+        .where(
+            DealBrandLocation.brand_id == deal.brand_id,
+            DealBrandLocation.is_active.is_(True),
+        )
+        .order_by(DealBrandLocation.created_at.asc(), DealBrandLocation.id.asc())
+    )
+
+    rows: list[AdminBrandLocationRow] = []
+    for loc, lat, lng in result.all():
+        deal_location_id = included_by_brand_location.get(loc.id)
+        rows.append(
+            AdminBrandLocationRow(
+                id=str(loc.id),
+                venue_name=loc.venue_name,
+                address=loc.address,
+                lat=float(lat) if lat is not None else None,
+                lng=float(lng) if lng is not None else None,
+                place_id=loc.place_id,
+                is_active=bool(loc.is_active),
+                included=deal_location_id is not None,
+                deal_location_id=deal_location_id,
+            )
+        )
+    return rows
 
 
 @router.patch("/{deal_id}", response_model=AdminDealDetail, dependencies=[Depends(get_current_admin_user)])
@@ -209,9 +282,10 @@ async def update_admin_deal(
     payload: DealUpdate,
     session: AsyncSession = Depends(get_db_session),
 ):
-    deal_uuid, deal, source_shortcode = await _get_admin_deal(session, deal_id)
+    deal_uuid, deal, source_post, brand_name = await _get_admin_deal(session, deal_id)
     provided = payload.model_dump(exclude_unset=True)
     values = dict(provided)
+    selected_brand_location_ids = values.pop("selected_brand_location_ids", None)
     locations_payload = values.pop("locations", None)
     address = values.pop("address", None)
     lat = values.pop("lat", None)
@@ -223,7 +297,68 @@ async def update_admin_deal(
     if effective_from and effective_until and effective_from > effective_until:
         raise HTTPException(status_code=400, detail="valid_from must be before valid_until")
 
-    if locations_payload is not None:
+    if selected_brand_location_ids is not None:
+        if not deal.brand_id:
+            raise HTTPException(status_code=400, detail="Deal has no brand to select locations from")
+        parsed_ids: list[UUID] = []
+        for raw in selected_brand_location_ids:
+            try:
+                parsed_ids.append(UUID(str(raw)))
+            except ValueError:
+                raise HTTPException(status_code=400, detail=f"Invalid brand location id: {raw}")
+        brand_rows = (
+            await session.execute(
+                select(DealBrandLocation)
+                .where(
+                    DealBrandLocation.brand_id == deal.brand_id,
+                    DealBrandLocation.id.in_(parsed_ids),
+                    DealBrandLocation.is_active.is_(True),
+                )
+            )
+        ).scalars().all()
+        by_id = {row.id: row for row in brand_rows}
+        missing = [str(i) for i in parsed_ids if i not in by_id]
+        if missing:
+            raise HTTPException(status_code=400, detail=f"Unknown brand locations for deal brand: {missing[0]}")
+
+        existing_locs = (
+            await session.execute(select(DealLocation).where(DealLocation.deal_id == deal.id))
+        ).scalars().all()
+        for loc in existing_locs:
+            await session.delete(loc)
+        await session.flush()
+        for loc_id in parsed_ids:
+            src = by_id[loc_id]
+            session.add(
+                DealLocation(
+                    deal_id=deal.id,
+                    brand_location_id=src.id,
+                    venue_name=src.venue_name,
+                    address=src.address,
+                    place_id=src.place_id,
+                    geom=src.geom,
+                )
+            )
+        # Manual locations (not tied to brand cache) can be appended via locations payload.
+        for item in (locations_payload or []):
+            item_values = item if isinstance(item, dict) else item.model_dump()
+            if item_values.get("brand_location_id"):
+                continue
+            has_any = any(item_values.get(k) not in (None, "") for k in ("venue_name", "address", "lat", "lng"))
+            if not has_any:
+                continue
+            session.add(
+                DealLocation(
+                    deal_id=deal.id,
+                    brand_location_id=None,
+                    venue_name=((item_values.get("venue_name") or deal.venue_name) or "")[:500] or None,
+                    address=item_values.get("address"),
+                    place_id=item_values.get("place_id"),
+                    geom=build_point_wkt(item_values.get("lat"), item_values.get("lng")),
+                )
+            )
+
+    elif locations_payload is not None:
         existing_locs = (
             await session.execute(
                 select(DealLocation).where(DealLocation.deal_id == deal.id)
@@ -234,13 +369,16 @@ async def update_admin_deal(
         await session.flush()
         for item in locations_payload:
             item_values = item if isinstance(item, dict) else item.model_dump()
+            brand_location_id = item_values.get("brand_location_id")
+            parsed_brand_location_id = UUID(str(brand_location_id)) if brand_location_id else None
             session.add(
                 DealLocation(
                     deal_id=deal.id,
+                    brand_location_id=parsed_brand_location_id,
                     venue_name=(item_values.get("venue_name") or deal.venue_name)[:500],
                     address=item_values.get("address"),
                     place_id=item_values.get("place_id"),
-                    geom=_geom_from_coords(item_values.get("lat"), item_values.get("lng")),
+                    geom=build_point_wkt(item_values.get("lat"), item_values.get("lng")),
                 )
             )
     elif "lat" in provided or venue_name is not None or "address" in provided:
@@ -254,7 +392,7 @@ async def update_admin_deal(
             loc = DealLocation(deal_id=deal.id)
             session.add(loc)
         if "lat" in provided:
-            loc.geom = _geom_from_coords(lat, lng)
+            loc.geom = build_point_wkt(lat, lng)
         if venue_name is not None:
             loc.venue_name = venue_name[:500]
         if "address" in provided:
@@ -262,14 +400,13 @@ async def update_admin_deal(
 
     for key, value in values.items():
         if key == "address":
-            # stored on deal_locations
             continue
         setattr(deal, key, value)
 
     await session.commit()
     await session.refresh(deal)
     locations = await _load_locations(session, [deal.id])
-    return _serialize(deal, source_shortcode, locations.get(deal.id, []))
+    return _serialize(deal, source_post, locations.get(deal.id, []), brand_name)
 
 
 @router.post("/ingest", response_model=IngestionRunRow, status_code=202, dependencies=[Depends(get_current_admin_user)])
@@ -296,17 +433,13 @@ async def ingest_admin_deals(
     return IngestionRunRow.from_run(run)
 
 
-@router.post("/{deal_id}/reingest", dependencies=[Depends(get_current_admin_user)])
-async def reingest_deal(
-    deal_id: str,
-    session: AsyncSession = Depends(get_db_session),
-):
+async def _get_deal_post_for_action(deal_id: str, session: AsyncSession) -> tuple[Deal, DealPost]:
     deal_uuid = _deal_uuid(deal_id)
     deal = await session.get(Deal, deal_uuid)
     if not deal:
         raise HTTPException(status_code=404, detail="Deal not found")
     if not deal.source_post_id:
-        raise HTTPException(status_code=400, detail="Deal has no source post to re-ingest")
+        raise HTTPException(status_code=400, detail="Deal has no source post")
 
     result = await session.execute(
         select(DealPost)
@@ -316,26 +449,95 @@ async def reingest_deal(
     post = result.scalar_one_or_none()
     if not post:
         raise HTTPException(status_code=404, detail="Source post not found")
+    return deal, post
 
+
+async def _run_post_action(deal_id, post: DealPost, session: AsyncSession, action, fn, build_response):
     shortcode = post.shortcode
-    post_id = str(post.id)
     try:
-        created = await reingest_deal_post(post, session)
+        result = await fn(post, session)
+        response = build_response(result)
         await session.commit()
     except ValueError as e:
         await session.rollback()
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         await session.rollback()
-        logger.exception("Re-ingest failed for deal {} post {}", deal_id, shortcode)
-        raise HTTPException(status_code=500, detail=f"Re-ingest failed: {e!r}")
+        logger.exception("{} failed for deal {} post {}", action, deal_id, shortcode)
+        raise HTTPException(status_code=500, detail=f"{action} failed: {e!r}")
+    return response
 
-    preserved = any(str(d.id) == deal_id for d in created)
-    return {
-        "ok": True,
-        "source_post_id": post_id,
-        "shortcode": shortcode,
-        "deleted_and_recreated": not preserved,
-        "new_deal_count": len(created),
-        "new_deal_ids": [str(d.id) for d in created],
-    }
+
+@router.post("/{deal_id}/rescrape", dependencies=[Depends(get_current_admin_user)])
+async def rescrape_deal_post_from_instagram(
+    deal_id: str,
+    session: AsyncSession = Depends(get_db_session),
+):
+    _deal, post = await _get_deal_post_for_action(deal_id, session)
+    return await _run_post_action(
+        deal_id,
+        post,
+        session,
+        "Re-scrape",
+        rescrape_deal_post,
+        lambda refreshed: {
+            "ok": True,
+            "action": "rescrape",
+            "source_post_id": str(post.id),
+            "shortcode": post.shortcode,
+            "caption": refreshed.caption,
+            "location_name": refreshed.location_name,
+            "lat": refreshed.lat,
+            "lng": refreshed.lng,
+            "ingest_status": refreshed.ingest_status,
+        },
+    )
+
+
+@router.post("/{deal_id}/reextract", dependencies=[Depends(get_current_admin_user)])
+async def reextract_deal_post_from_stored_data(
+    deal_id: str,
+    session: AsyncSession = Depends(get_db_session),
+):
+    _deal, post = await _get_deal_post_for_action(deal_id, session)
+    return await _run_post_action(
+        deal_id,
+        post,
+        session,
+        "Re-extract",
+        reextract_deal_post,
+        lambda created: {
+            "ok": True,
+            "action": "reextract",
+            "source_post_id": str(post.id),
+            "shortcode": post.shortcode,
+            "new_deal_count": len(created),
+            "new_deal_ids": [str(d.id) for d in created],
+            "ingest_status": post.ingest_status,
+        },
+    )
+
+
+@router.post("/{deal_id}/reingest", dependencies=[Depends(get_current_admin_user)])
+async def reingest_deal(
+    deal_id: str,
+    session: AsyncSession = Depends(get_db_session),
+):
+    _deal, post = await _get_deal_post_for_action(deal_id, session)
+    return await _run_post_action(
+        deal_id,
+        post,
+        session,
+        "Re-ingest",
+        reingest_deal_post,
+        lambda created: {
+            "ok": True,
+            "action": "reingest",
+            "source_post_id": str(post.id),
+            "shortcode": post.shortcode,
+            "deleted_and_recreated": not any(str(d.id) == deal_id for d in created),
+            "new_deal_count": len(created),
+            "new_deal_ids": [str(d.id) for d in created],
+            "ingest_status": post.ingest_status,
+        },
+    )

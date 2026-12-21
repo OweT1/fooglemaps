@@ -51,6 +51,7 @@ function emptyLocationDraft(deal) {
 function normalizeLocation(location) {
   return {
     ...(location.id ? { id: location.id } : {}),
+    ...(location.brand_location_id ? { brand_location_id: location.brand_location_id } : {}),
     venue_name: location.venue_name ?? null,
     address: location.address ?? null,
     lat: location.lat ?? null,
@@ -194,7 +195,7 @@ export default function AdminDealsPage() {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
   const [reloadKey, setReloadKey] = useState(0);
-  const [reingestingId, setReingestingId] = useState(null);
+  const [postAction, setPostAction] = useState(null);
   const [savingLocationsId, setSavingLocationsId] = useState(null);
   const [locationDraft, setLocationDraft] = useState(null);
   const [expandedLocations, setExpandedLocations] = useState({});
@@ -222,19 +223,30 @@ export default function AdminDealsPage() {
     };
   }, [reloadKey]);
 
-  async function handleReingest(deal) {
+  async function handlePostAction(deal, action) {
     if (!deal.source_post_id) return;
-    if (!window.confirm(`Re-ingest this post and replace all deals from it? This will overwrite deal data for "${deal.venue_name}".`)) return;
-    setReingestingId(deal.id);
+    const actionKey = `${deal.id}:${action}`;
+    const confirmMessage =
+      action === "rescrape"
+        ? `Re-scrape "${deal.venue_name}" from Instagram? This updates the stored caption and post metadata only; existing deals stay unchanged until you re-extract.`
+        : `Re-extract "${deal.venue_name}" from the stored caption and post metadata? This replaces deal data without contacting Instagram.`;
+    if (!window.confirm(confirmMessage)) return;
+    setPostAction(actionKey);
     setNotice(null);
     try {
-      const res = await apiFetch(`/admin/deals/${deal.id}/reingest`, { method: "POST" });
-      setNotice(`Re-ingested ${deal.venue_name}: replaced with ${res.new_deal_count} deal row(s).`);
+      const res = await apiFetch(`/admin/deals/${deal.id}/${action}`, { method: "POST" });
+      if (action === "rescrape") {
+        setNotice(
+          `Re-scraped ${res.shortcode ?? deal.venue_name}: stored caption ${res.caption ? "updated" : "not available"}. Run “Re-extract from stored info” to apply it.`,
+        );
+      } else {
+        setNotice(`Re-extracted ${deal.venue_name} from stored data: ${res.new_deal_count} deal row(s).`);
+      }
       setReloadKey((key) => key + 1);
     } catch (e) {
-      setNotice(`Re-ingest failed: ${e.message}`);
+      setNotice(`${action === "rescrape" ? "Re-scrape" : "Re-extract"} failed: ${e.message}`);
     } finally {
-      setReingestingId(null);
+      setPostAction(null);
     }
   }
 
@@ -430,16 +442,26 @@ export default function AdminDealsPage() {
                   </h2>
                   <p className="mt-0.5 text-xs text-content-secondary">{deal.venue_name}</p>
                 </div>
-                <div className="flex shrink-0 items-center gap-2">
+                <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
                   {deal.source_post_id ? (
-                    <button
-                      type="button"
-                      className="rounded-md border border-border bg-surface px-2 py-1 text-[11px] font-medium text-content-secondary disabled:opacity-50"
-                      disabled={reingestingId === deal.id || isDevMode}
-                      onClick={() => handleReingest(deal)}
-                    >
-                      {reingestingId === deal.id ? "Re-ingesting..." : "Re-ingest"}
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        className="rounded-md border border-border bg-surface px-2 py-1 text-[11px] font-medium text-content-secondary disabled:opacity-50"
+                        disabled={postAction || isDevMode}
+                        onClick={() => handlePostAction(deal, "rescrape")}
+                      >
+                        {postAction === `${deal.id}:rescrape` ? "Re-scraping..." : "Re-scrape from IG"}
+                      </button>
+                      <button
+                        type="button"
+                        className="rounded-md border border-border bg-surface px-2 py-1 text-[11px] font-medium text-content-secondary disabled:opacity-50"
+                        disabled={postAction || isDevMode}
+                        onClick={() => handlePostAction(deal, "reextract")}
+                      >
+                        {postAction === `${deal.id}:reextract` ? "Re-extracting..." : "Re-extract from stored info"}
+                      </button>
+                    </>
                   ) : null}
                   <Link
                     to={`/admin/deals/${deal.id}/edit`}

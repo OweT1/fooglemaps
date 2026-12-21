@@ -11,6 +11,7 @@ class AdminOverview(BaseModel):
 
 class AdminDealLocationRow(BaseModel):
     id: str
+    brand_location_id: Optional[str] = None
     venue_name: Optional[str] = None
     address: Optional[str] = None
     lat: Optional[float] = None
@@ -20,6 +21,8 @@ class AdminDealLocationRow(BaseModel):
 
 class AdminDealRow(BaseModel):
     id: str
+    brand_id: Optional[str] = None
+    brand_name: Optional[str] = None
     title: str
     description: Optional[str] = None
     venue_name: str
@@ -35,13 +38,31 @@ class AdminDealRow(BaseModel):
     valid_until: Optional[datetime] = None
     terms: Optional[str] = None
     source_post_id: Optional[str] = None
+    source_post_shortcode: Optional[str] = None
     source_post_url: Optional[str] = None
+    source_post_ingest_status: Optional[str] = None
+    source_post_caption: Optional[str] = None
+    source_post_location_name: Optional[str] = None
+    source_post_lat: Optional[float] = None
+    source_post_lng: Optional[float] = None
     created_at: datetime
     updated_at: datetime
 
 
 class AdminDealDetail(AdminDealRow):
     pass
+
+
+class AdminBrandLocationRow(BaseModel):
+    id: str
+    venue_name: Optional[str] = None
+    address: Optional[str] = None
+    lat: Optional[float] = None
+    lng: Optional[float] = None
+    place_id: Optional[str] = None
+    is_active: bool = True
+    included: bool = False
+    deal_location_id: Optional[str] = None
 
 
 class AdminSourceRow(BaseModel):
