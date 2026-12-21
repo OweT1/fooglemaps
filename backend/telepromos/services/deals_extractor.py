@@ -6,44 +6,8 @@ from commons.llm import (
 )
 from commons.logger import logger
 from telepromos.helpers import parse_json_object
+from telepromos.prompts import DEAL_EXTRACTION_PROMPT, DEAL_EXTRACTION_SYSTEM_PROMPT
 from telepromos.schemas import ExtractedDeal
-
-EXTRACTION_PROMPT = """You are a deals extractor for Singapore Instagram captions. Given a caption, extract the promotion/deal being advertised.
-
-Return ONLY valid JSON with these fields:
-- "title": short promotional headline (e.g. "15% off weekday lunch")
-- "brand_name": canonical merchant/brand name (required if the caption advertises a deal). For a single local venue, brand_name can be the same as venue_name.
-- "venue_name": the venue or brand where the deal is available (required if the caption advertises a deal)
-- "category": exactly one of "food", "skincare", "others", "new_openings"
-- "address": any location descriptor (street, mall, neighbourhood, area) mentioned
-- "locations": array of outlet/location objects where the promo is VALID / redeemable. Each object: {"venue_name": string|null, "address": string|null}. Use [] when not specified.
-- "excluded_locations": array of outlets explicitly excluded by the promo (e.g. "all outlets except Jewel", "not valid at Changi Airport"). Same object shape as locations. Use [] when none.
-- "applies_to_all_outlets": true when the deal clearly applies to all outlets/branches islandwide (e.g. "all outlets", "all stores islandwide"), including "all outlets except ..."; otherwise false
-- "outlet_search_query": when applies_to_all_outlets is true, a concise Google Maps place-search query to find outlets in Singapore (e.g. "Shake Shack Singapore"), otherwise null
-- "discount_text": the discount as written in the caption (e.g. "Buy 1 Get 1 Free")
-- "pct_off": integer 0-100 for a straight percentage discount if stated, otherwise null (BOGO and other non-percentage offers must be null)
-- "valid_from": deal start date in ISO-8601 (YYYY-MM-DD) if stated, otherwise null
-- "valid_until": deal end date in ISO-8601 (YYYY-MM-DD) if stated, otherwise null
-- "terms": any conditions (minimum spend, time windows, exclusions) mentioned
-- "description": 1-2 sentence summary of the deal
-
-Rules:
-- If the caption is not advertising a deal/promotion, set brand_name and venue_name to null.
-- brand_name should be the stable merchant/brand identity used across outlets (e.g. "Shake Shack"), not a specific outlet name.
-- Use "new_openings" when the caption announces a newly opened venue or grand opening, even if it is a food or skincare venue.
-- Otherwise use "food" for eateries, cafes, restaurants, hawker stalls and edible products, "skincare" for beauty/skincare/cosmetics products, and "others" for everything else.
-- Prefer explicit dates stating the deal's validity; for "while stocks last" or no end date stated, keep valid_until null.
-- Only include outlets in `locations` when the promo is actually valid there.
-- If outlets are mentioned only as examples/highlights/special-item locations but the promo is broader, do NOT treat them as the only valid outlets; use applies_to_all_outlets/outlet_search_query instead.
-- Put "except/not valid at ..." outlets in `excluded_locations`, not `locations`.
-- If multiple specific outlets are listed, include each in locations and keep venue_name as the brand name.
-- Do NOT guess outlet addresses. Only include addresses/locations explicitly stated.
-
-Caption: {caption}"""
-
-SYSTEM_PROMPT = (
-    "You extract deals and their categories from Instagram captions. Return only valid JSON."
-)
 
 DEAL_CATEGORIES = ("food", "skincare", "others", "new_openings")
 
@@ -58,7 +22,7 @@ _EMPTY_RESULT: dict = {}
 
 
 async def extract_deal_from_caption(caption: str) -> dict:
-    prompt = EXTRACTION_PROMPT.replace("{caption}", caption[:2000])
+    prompt = DEAL_EXTRACTION_PROMPT.replace("{caption}", caption[:2000])
 
     try:
         client = get_async_openrouter_client()
@@ -83,7 +47,7 @@ async def extract_deal_from_caption(caption: str) -> dict:
                 resp = await client.chat.completions.create(
                     model=model,
                     messages=[
-                        {"role": "system", "content": SYSTEM_PROMPT},
+                        {"role": "system", "content": DEAL_EXTRACTION_SYSTEM_PROMPT},
                         {"role": "user", "content": prompt},
                     ],
                     response_format={"type": "json_object"},

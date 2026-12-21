@@ -1,4 +1,3 @@
-import json
 from uuid import UUID
 
 from sqlalchemy import or_, select
@@ -8,6 +7,7 @@ from commons.llm import OPENROUTER_EXTRACTION_MODELS, get_async_openrouter_clien
 from commons.logger import logger
 from telepromos.helpers import parse_json_object, utc_now
 from telepromos.models import Deal, DealPost
+from telepromos.prompts import DEAL_DEDUPE_SYSTEM_PROMPT, build_deal_dedupe_prompt
 from telepromos.schemas import DealDedupeResult
 
 
@@ -85,28 +85,14 @@ async def check_deal_duplicate(
         "existing_active_deals": [_serialize_deal(deal, post) for deal, post in candidates],
     }
 
-    prompt = f"""You check whether a newly extracted Singapore promo deal is a duplicate of an existing active deal for the same brand.
-
-Return ONLY valid JSON:
-{{"duplicate": true|false, "matched_deal_id": "uuid-or-null", "confidence": "high"|"medium"|"low", "reason": "short reason"}}
-
-Rules:
-- Mark duplicate=true only when the new post is the same promo/deal as an existing active deal (including reminder/repost/reshare of the same promo).
-- Mark duplicate=false when it is a different promo, different mechanic, different benefit, different validity period/promo cycle, or unclear.
-- Compare title, discount, validity dates, terms, description, and post caption.
-- If uncertain, return duplicate=false.
-- matched_deal_id must be one of the provided existing deal ids or null.
-
-Input JSON:
-{json.dumps(payload, ensure_ascii=False)}
-"""
+    prompt = build_deal_dedupe_prompt(payload)
 
     for model in OPENROUTER_EXTRACTION_MODELS[:2]:
         try:
             resp = await client.chat.completions.create(
                 model=model,
                 messages=[
-                    {"role": "system", "content": "You dedupe deals. Return only valid JSON."},
+                    {"role": "system", "content": DEAL_DEDUPE_SYSTEM_PROMPT},
                     {"role": "user", "content": prompt},
                 ],
                 response_format={"type": "json_object"},

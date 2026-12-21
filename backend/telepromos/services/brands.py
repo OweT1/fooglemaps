@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from commons.logger import logger
 from telepromos.helpers import parse_json_object
 from telepromos.models import DealBrand
+from telepromos.prompts import BRAND_MATCH_SYSTEM_PROMPT, build_brand_match_prompt
 from telepromos.schemas import BrandResolution
 
 
@@ -83,21 +84,12 @@ async def _llm_same_brand(*, extracted_name: str, candidate: DealBrand, caption:
     except Exception:
         return None, "llm_unavailable"
 
-    prompt = f"""Decide if two merchant/brand names refer to the same Singapore brand.
-
-Return ONLY valid JSON:
-{{"same_brand": true|false, "confidence": "high"|"medium"|"low", "reason": "short reason"}}
-
-Rules:
-- same_brand=true only when they clearly refer to the same merchant brand.
-- same_brand=false when they are different brands, different merchants, or unclear.
-- Be conservative.
-
-Extracted brand: {extracted_name}
-Candidate brand: {candidate.canonical_name}
-Candidate normalized: {candidate.normalized_name}
-Caption excerpt: {(caption or '')[:500]}
-"""
+    prompt = build_brand_match_prompt(
+        extracted_name=extracted_name,
+        candidate_canonical_name=candidate.canonical_name,
+        candidate_normalized_name=candidate.normalized_name,
+        caption=caption,
+    )
     try:
         client = get_async_openrouter_client()
     except Exception:
@@ -108,7 +100,7 @@ Caption excerpt: {(caption or '')[:500]}
             resp = await client.chat.completions.create(
                 model=model,
                 messages=[
-                    {"role": "system", "content": "You compare brand names. Return only valid JSON."},
+                    {"role": "system", "content": BRAND_MATCH_SYSTEM_PROMPT},
                     {"role": "user", "content": prompt},
                 ],
                 response_format={"type": "json_object"},
