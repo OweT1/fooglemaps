@@ -425,51 +425,51 @@ export default function AdminDealsPage() {
                 key={deal.id}
                 className="rounded-lg border border-border bg-card p-4"
               >
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <span className="rounded-full bg-surface px-2 py-0.5 text-[10px] font-semibold uppercase text-content-muted">
-                      {dealStatus(deal)}
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="rounded-full bg-surface px-2 py-0.5 text-[10px] font-semibold uppercase text-content-muted">
+                    {dealStatus(deal)}
+                  </span>
+                  {deal.pct_off != null ? (
+                    <span className="text-[11px] font-semibold text-primary">
+                      {deal.pct_off}% off
                     </span>
-                    {deal.pct_off != null ? (
-                      <span className="text-[11px] font-semibold text-primary">
-                        {deal.pct_off}% off
-                      </span>
-                    ) : null}
-                  </div>
-                  <h2 className="mt-1.5 break-words text-sm font-semibold text-content">
-                    {deal.title}
-                  </h2>
-                  <p className="mt-0.5 text-xs text-content-secondary">{deal.venue_name}</p>
-                </div>
-                <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-                  {deal.source_post_id ? (
-                    <>
-                      <button
-                        type="button"
-                        className="rounded-md border border-border bg-surface px-2 py-1 text-[11px] font-medium text-content-secondary disabled:opacity-50"
-                        disabled={postAction || isDevMode}
-                        onClick={() => handlePostAction(deal, "rescrape")}
-                      >
-                        {postAction === `${deal.id}:rescrape` ? "Re-scraping..." : "Re-scrape from IG"}
-                      </button>
-                      <button
-                        type="button"
-                        className="rounded-md border border-border bg-surface px-2 py-1 text-[11px] font-medium text-content-secondary disabled:opacity-50"
-                        disabled={postAction || isDevMode}
-                        onClick={() => handlePostAction(deal, "reextract")}
-                      >
-                        {postAction === `${deal.id}:reextract` ? "Re-extracting..." : "Re-extract from stored info"}
-                      </button>
-                    </>
                   ) : null}
-                  <Link
-                    to={`/admin/deals/${deal.id}/edit`}
-                    className="text-xs font-medium text-primary"
-                  >
-                    Edit
-                  </Link>
                 </div>
+                <h2 className="mt-1.5 break-words text-sm font-semibold text-content">
+                  {deal.title}
+                </h2>
+                <p className="mt-0.5 break-words text-xs text-content-secondary">
+                  {deal.venue_name}
+                </p>
+              </div>
+              <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+                {deal.source_post_id ? (
+                  <>
+                    <button
+                      type="button"
+                      className="rounded-md border border-border bg-surface px-2 py-1 text-[11px] font-medium text-content-secondary disabled:opacity-50"
+                      disabled={postAction || isDevMode}
+                      onClick={() => handlePostAction(deal, "rescrape")}
+                    >
+                      {postAction === `${deal.id}:rescrape` ? "Re-scraping..." : "Re-scrape from IG"}
+                    </button>
+                    <button
+                      type="button"
+                      className="rounded-md border border-border bg-surface px-2 py-1 text-[11px] font-medium text-content-secondary disabled:opacity-50"
+                      disabled={postAction || isDevMode}
+                      onClick={() => handlePostAction(deal, "reextract")}
+                    >
+                      {postAction === `${deal.id}:reextract` ? "Re-extracting..." : "Re-extract from stored info"}
+                    </button>
+                  </>
+                ) : null}
+                <Link
+                  to={`/admin/deals/${deal.id}/edit`}
+                  className="text-xs font-medium text-primary"
+                >
+                  Edit
+                </Link>
               </div>
 
               <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
