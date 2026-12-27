@@ -18,6 +18,7 @@ from telepromos.bot import get_bot
 from telepromos.routers import (
     admin_router,
     bookmarks_router,
+    brands_admin_router,
     deals_admin_router,
     deals_router,
     ingestion_admin_router,
@@ -180,6 +181,7 @@ app = FastAPI(
         {"name": "refresh", "description": "Manual ingestion trigger for deal sources."},
         {"name": "admin", "description": "Read-only DB inspection endpoints (X-Admin-Secret required)."},
         {"name": "admin-deals", "description": "Admin deal management (Telegram admin required)."},
+        {"name": "admin-brands", "description": "Admin brand management (Telegram admin required)."},
         {"name": "admin-ingestion", "description": "Admin deal ingestion runs (Telegram admin required)."},
         {"name": "me", "description": "Telegram-authenticated user endpoints."},
         {"name": "telegram", "description": "Telegram bot webhook."},
@@ -201,6 +203,7 @@ app.add_middleware(
 
 app.include_router(deals_router, prefix="/api/deals")
 app.include_router(deals_admin_router)
+app.include_router(brands_admin_router)
 app.include_router(ingestion_admin_router)
 app.include_router(me_router)
 app.include_router(bookmarks_router)

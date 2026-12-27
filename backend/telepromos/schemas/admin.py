@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class AdminOverview(BaseModel):
@@ -71,6 +71,32 @@ class AdminSourceRow(BaseModel):
     media_source: str
     is_active: bool
     last_checked_at: datetime | None = None
+
+
+class AdminBrandRow(BaseModel):
+    id: str
+    canonical_name: str
+    normalized_name: str
+    aliases: list[str] = Field(default_factory=list)
+    default_outlet_search_query: str | None = None
+    locations_fetched_at: datetime | None = None
+    locations_source: str | None = None
+    created_at: datetime
+    updated_at: datetime
+    deal_count: int = 0
+    location_count: int = 0
+
+
+class AdminBrandDetail(AdminBrandRow):
+    locations: list[AdminBrandLocationRow] = Field(default_factory=list)
+
+
+class AdminBrandUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    canonical_name: str | None = Field(default=None, min_length=1, max_length=500)
+    aliases: list[str] | None = None
+    default_outlet_search_query: str | None = Field(default=None, max_length=1000)
 
 
 class TelegramUserRow(BaseModel):
