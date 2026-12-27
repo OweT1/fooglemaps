@@ -36,6 +36,12 @@ class DealIngestionRun(Base):
     source_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         ForeignKey("deal_sources.id", ondelete="SET NULL"), nullable=True
     )
+    action: Mapped[str] = mapped_column(
+        String(32), nullable=False, server_default="source_ingest"
+    )
+    deal_post_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        ForeignKey("deal_posts.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     notify: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default="true"
     )

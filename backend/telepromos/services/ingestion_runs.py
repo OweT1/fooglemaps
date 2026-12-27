@@ -3,19 +3,27 @@ from uuid import UUID
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from commons import settings
+from commons.db import get_session_factory
 from commons.logger import logger
-from telepromos.models import Deal, DealIngestionRun, DealSource
+from telepromos.models import Deal, DealIngestionRun, DealPost, DealSource
 from telepromos.notifier import notify_new_deals
 from telepromos.schemas import (
+    IngestionAction,
     IngestionResponse,
     IngestionResult,
     IngestionStatus,
     RetryIngestionStatus,
 )
 
-from .deals_ingestor import ingest_source_posts, sync_deal_sources_from_config
+from .deals_ingestor import (
+    ingest_source_posts,
+    reextract_deal_post,
+    rescrape_deal_post,
+    sync_deal_sources_from_config,
+)
 
 
 def _error_message(exc: Exception) -> str:
@@ -29,44 +37,62 @@ async def enqueue_ingestion_run(
     posts_limit: int | None = None,
     source_id: UUID | None = None,
     notify: bool = True,
+    action: str = IngestionAction.SOURCE_INGEST.value,
+    deal_post_id: UUID | None = None,
 ) -> DealIngestionRun:
     """Queue a PENDING ingestion run for the poller to pick up.
 
-    If an identical run (same trigger + source) is already pending, the
-    existing run is returned instead of queuing a duplicate.
+    If an identical run (same trigger + action + source + post) is already
+    pending, the existing run is returned instead of queuing a duplicate.
     """
     existing_query = select(DealIngestionRun).where(
         DealIngestionRun.status == IngestionStatus.PENDING,
         DealIngestionRun.trigger == trigger,
+        DealIngestionRun.action == action,
     )
     if source_id is None:
         existing_query = existing_query.where(DealIngestionRun.source_id.is_(None))
     else:
         existing_query = existing_query.where(DealIngestionRun.source_id == source_id)
+    if deal_post_id is None:
+        existing_query = existing_query.where(DealIngestionRun.deal_post_id.is_(None))
+    else:
+        existing_query = existing_query.where(DealIngestionRun.deal_post_id == deal_post_id)
 
     existing = (
         await session.execute(existing_query.order_by(DealIngestionRun.created_at).limit(1))
     ).scalar_one_or_none()
     if existing is not None:
         logger.info(
-            "Ingestion run already pending (trigger={} source={}), reusing {}",
+            "Ingestion run already pending (trigger={} action={} source={} post={}), reusing {}",
             trigger,
+            action,
             source_id,
+            deal_post_id,
             existing.id,
         )
         return existing
 
     run = DealIngestionRun(
         trigger=trigger,
+        action=action,
         status=IngestionStatus.PENDING,
         posts_limit=posts_limit,
         source_id=source_id,
+        deal_post_id=deal_post_id,
         notify=notify,
     )
     session.add(run)
     await session.commit()
     await session.refresh(run)
-    logger.info("Queued ingestion run {} (trigger={} source={})", run.id, trigger, source_id)
+    logger.info(
+        "Queued ingestion run {} (trigger={} action={} source={} post={})",
+        run.id,
+        trigger,
+        action,
+        source_id,
+        deal_post_id,
+    )
     return run
 
 
@@ -176,6 +202,122 @@ async def finish_ingestion_run(
     await session.commit()
 
 
+async def _load_action_post(session: AsyncSession, post_id: UUID) -> DealPost:
+    result = await session.execute(
+        select(DealPost)
+        .options(selectinload(DealPost.source))
+        .where(DealPost.id == post_id)
+    )
+    post = result.scalar_one_or_none()
+    if post is None:
+        raise ValueError("Source post not found")
+    return post
+
+
+def _post_action_result(
+    post: DealPost,
+    *,
+    action: str,
+    created: list[Deal] | None = None,
+    error: str | None = None,
+) -> dict:
+    new_deal_ids = [str(deal.id) for deal in (created or [])]
+    return {
+        "source_id": str(post.source_id),
+        "username": post.shortcode,
+        "media_source": post.source.media_source if post.source else "instagram",
+        "new_deals": len(new_deal_ids),
+        "error": error,
+        "details": {
+            "action": action,
+            "source_post_id": str(post.id),
+            "shortcode": post.shortcode,
+            "caption": post.caption,
+            "location_name": post.location_name,
+            "lat": post.lat,
+            "lng": post.lng,
+            "ingest_status": post.ingest_status,
+            "dedupe_reason": post.dedupe_reason,
+            "dedupe_confidence": post.dedupe_confidence,
+            "new_deal_count": len(new_deal_ids) if created is not None else None,
+            "new_deal_ids": new_deal_ids,
+        },
+    }
+
+
+async def process_post_action_run(
+    session: AsyncSession, run: DealIngestionRun
+) -> IngestionResponse:
+    action = run.action
+    if action not in {
+        IngestionAction.RESCRAPE.value,
+        IngestionAction.REEXTRACT.value,
+        IngestionAction.REINGEST.value,
+    }:
+        raise ValueError(f"Unsupported action: {action}")
+    if run.deal_post_id is None:
+        raise ValueError("Post action run is missing deal_post_id")
+
+    post = await _load_action_post(session, run.deal_post_id)
+    await session.commit()
+
+    created: list[Deal] | None = None
+    try:
+        if action == IngestionAction.RESCRAPE.value:
+            await rescrape_deal_post(post, session)
+            await session.commit()
+        elif action == IngestionAction.REEXTRACT.value:
+            created = await reextract_deal_post(post, session)
+            await session.commit()
+        else:
+            await rescrape_deal_post(post, session)
+            await session.commit()
+            created = await reextract_deal_post(post, session)
+            await session.commit()
+
+        result = _post_action_result(post, action=action, created=created)
+        await finish_ingestion_run(
+            session,
+            run.id,
+            results=[result],
+            new_deals=len(created or []),
+            error=None,
+        )
+        return IngestionResponse(
+            ingested={post.shortcode: len(created or [])},
+            sources=[IngestionResult(**result)],
+            total_new_deals=len(created or []),
+            notified=False,
+        )
+    except Exception as exc:
+        logger.exception("Post action run {} ({}) failed", run.id, action)
+        try:
+            await session.rollback()
+        except Exception:
+            logger.warning("Rollback failed after post action error; recording failure in fresh session")
+        error_result = _post_action_result(post, action=action, created=created, error=_error_message(exc))
+        try:
+            await finish_ingestion_run(
+                session,
+                run.id,
+                results=[error_result],
+                new_deals=len(created or []),
+                error=_error_message(exc),
+            )
+        except Exception:
+            logger.warning("Failed to record post action failure on current session, retrying with fresh session")
+            factory = await get_session_factory()
+            async with factory() as err_session:
+                await finish_ingestion_run(
+                    err_session,
+                    run.id,
+                    results=[error_result],
+                    new_deals=len(created or []),
+                    error=_error_message(exc),
+                )
+        raise
+
+
 async def process_ingestion_run(
     session: AsyncSession, run_id: UUID
 ) -> IngestionResponse:
@@ -183,6 +325,9 @@ async def process_ingestion_run(
     run = await session.get(DealIngestionRun, run_id)
     if run is None:
         raise ValueError("Run not found")
+
+    if run.action != IngestionAction.SOURCE_INGEST.value:
+        return await process_post_action_run(session, run)
 
     posts_limit = run.posts_limit or settings.posts_per_creator
     source_id = run.source_id
@@ -271,8 +416,6 @@ async def process_ingestion_run(
             )
         except Exception:
             logger.warning("Failed to record run failure on current session, retrying with fresh session")
-            from commons.db import get_session_factory
-
             factory = await get_session_factory()
             async with factory() as err_session:
                 await finish_ingestion_run(

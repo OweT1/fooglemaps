@@ -1,5 +1,9 @@
 from .admin import (
+    AdminBrandCreate,
+    AdminBrandDetail,
     AdminBrandLocationRow,
+    AdminBrandRow,
+    AdminBrandUpdate,
     AdminDealDetail,
     AdminDealLocationRow,
     AdminDealRow,
@@ -20,6 +24,7 @@ from .deal import (
 )
 from .geojson import GeoJSONFeature, GeoJSONFeatureCollection, GeoJSONGeometry
 from .ingestion import (
+    IngestionAction,
     IngestionRequest,
     IngestionResponse,
     IngestionResult,
@@ -34,7 +39,11 @@ from .extraction import ExtractedDeal, ExtractedLocation
 from .notifications import UpdateNotifications
 
 __all__ = [
+    "AdminBrandCreate",
+    "AdminBrandDetail",
     "AdminBrandLocationRow",
+    "AdminBrandRow",
+    "AdminBrandUpdate",
     "AdminDealDetail",
     "AdminDealLocationRow",
     "AdminDealRow",
@@ -53,6 +62,7 @@ __all__ = [
     "GeoJSONFeature",
     "GeoJSONFeatureCollection",
     "GeoJSONGeometry",
+    "IngestionAction",
     "IngestionRequest",
     "IngestionResponse",
     "IngestionResult",

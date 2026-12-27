@@ -79,6 +79,7 @@ Rules:
 - Compare title, discount, validity dates, terms, description, and post caption.
 - If uncertain, return duplicate=false.
 - matched_deal_id must be one of the provided existing deal ids or null.
+- Keep reason under 120 characters.
 
 Input JSON:
 {json.dumps(payload, ensure_ascii=False)}

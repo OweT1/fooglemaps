@@ -6,6 +6,13 @@ from pydantic import BaseModel, Field
 from commons import settings
 
 
+class IngestionAction(StrEnum):
+    SOURCE_INGEST = "source_ingest"
+    RESCRAPE = "rescrape"
+    REEXTRACT = "reextract"
+    REINGEST = "reingest"
+
+
 class RetryIngestionStatus(StrEnum):
     """Terminal run statuses that may be re-queued for another attempt."""
 
@@ -42,6 +49,7 @@ class IngestionResult(BaseModel):
     media_source: str
     new_deals: int
     error: str | None = None
+    details: dict | None = None
 
 
 class IngestionResponse(BaseModel):
@@ -54,6 +62,8 @@ class IngestionResponse(BaseModel):
 class IngestionRunRow(BaseModel):
     id: str
     trigger: str
+    action: str = IngestionAction.SOURCE_INGEST.value
+    deal_post_id: str | None = None
     status: str
     created_at: datetime | None = None
     started_at: datetime | None = None
@@ -72,6 +82,8 @@ class IngestionRunRow(BaseModel):
         return cls(
             id=str(run.id),
             trigger=run.trigger,
+            action=run.action,
+            deal_post_id=str(run.deal_post_id) if run.deal_post_id else None,
             status=run.status,
             created_at=run.created_at,
             started_at=run.started_at,

@@ -15,6 +15,7 @@ import AdminRoute from "./components/AdminRoute";
 import AdminDealsPage from "./pages/AdminDealsPage";
 import AdminDealEditPage from "./pages/AdminDealEditPage";
 import AdminIngestionPage from "./pages/AdminIngestionPage";
+import AdminBrandsPage from "./pages/AdminBrandsPage";
 
 export default function App() {
   const inApp = isInTelegram || isDevMode;
@@ -45,6 +46,14 @@ export default function App() {
                   element={
                     <AdminRoute>
                       <AdminDealEditPage />
+                    </AdminRoute>
+                  }
+                />
+                <Route
+                  path="/admin/brands"
+                  element={
+                    <AdminRoute>
+                      <AdminBrandsPage />
                     </AdminRoute>
                   }
                 />

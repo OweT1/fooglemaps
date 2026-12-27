@@ -3,6 +3,13 @@ import { apiFetch, isDevMode } from "../api";
 import AdminTabs from "../components/AdminTabs";
 import CenteredMessage from "../components/CenteredMessage";
 
+const ACTION_LABELS = {
+  source_ingest: "Source ingest",
+  rescrape: "Re-scrape IG",
+  reextract: "Re-extract",
+  reingest: "Re-ingest IG",
+};
+
 const STATUS_STYLES = {
   pending: "bg-surface text-content-muted",
   running: "bg-surface text-primary",
@@ -152,7 +159,14 @@ function StatusBadge({ status }) {
 }
 
 function RunRow({ run, expanded, onToggle, onRetry, retrying }) {
-  const hasDetails = Boolean(run.error) || Boolean(run.results?.length);
+  const action = run.action || "source_ingest";
+  const isPostAction = action !== "source_ingest";
+  const firstDetails = run.results?.[0]?.details;
+  const shortcode = firstDetails?.shortcode || run.results?.[0]?.username;
+  const hasDetails =
+    Boolean(run.error) ||
+    Boolean(run.results?.length) ||
+    Boolean(firstDetails?.caption);
   const canRetry =
     run.status === "partial" || run.status === "failed" || run.status === "stuck";
   return (
@@ -166,18 +180,28 @@ function RunRow({ run, expanded, onToggle, onRetry, retrying }) {
         >
           <div className="flex flex-wrap items-center gap-2">
             <StatusBadge status={run.status} />
-            <span className="text-[11px] font-medium capitalize text-content-secondary">
-              {run.trigger}
+            <span className="text-[11px] font-medium text-content-secondary">
+              {ACTION_LABELS[action] || action}
             </span>
             <span className="text-[11px] text-content-muted">
               {formatDateTime(run.created_at || run.started_at)}
             </span>
           </div>
           <div className="mt-1.5 text-xs text-content-secondary">
-            {run.new_deals} new deal{run.new_deals === 1 ? "" : "s"}
-            <span className="text-content-muted"> · </span>
-            {run.sources_total - run.sources_failed}/{run.sources_total} source
-            {run.sources_total === 1 ? "" : "s"} ok
+            {isPostAction ? (
+              <>
+                {shortcode || (run.deal_post_id ? run.deal_post_id.slice(0, 8) : "Post action")}
+                <span className="text-content-muted"> · </span>
+                {run.new_deals} new deal{run.new_deals === 1 ? "" : "s"}
+              </>
+            ) : (
+              <>
+                {run.new_deals} new deal{run.new_deals === 1 ? "" : "s"}
+                <span className="text-content-muted"> · </span>
+                {run.sources_total - run.sources_failed}/{run.sources_total} source
+                {run.sources_total === 1 ? "" : "s"} ok
+              </>
+            )}
             <span className="text-content-muted"> · </span>
             {formatDuration(run.started_at, run.finished_at)}
           </div>
@@ -221,6 +245,11 @@ function RunRow({ run, expanded, onToggle, onRetry, retrying }) {
                   {result.error ? (
                     <p className="mt-0.5 break-words text-[11px] text-danger">
                       {result.error}
+                    </p>
+                  ) : null}
+                  {result.details?.caption ? (
+                    <p className="mt-0.5 whitespace-pre-wrap break-words text-[11px] text-content-muted">
+                      {result.details.caption}
                     </p>
                   ) : null}
                 </li>
