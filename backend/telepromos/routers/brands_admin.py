@@ -3,11 +3,13 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
 from geoalchemy2 import Geometry, functions as geo_func
 from sqlalchemy import cast, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from commons.db import get_db_session
 from telepromos.models import Deal, DealBrand, DealBrandLocation
 from telepromos.schemas import (
+    AdminBrandCreate,
     AdminBrandDetail,
     AdminBrandLocationRow,
     AdminBrandRow,
@@ -46,6 +48,49 @@ def _clean_aliases(values: list[str] | None) -> list[str]:
         seen.add(key)
         out.append(cleaned[:500])
     return out
+
+
+@router.post("", response_model=AdminBrandDetail, status_code=201, dependencies=[Depends(get_current_admin_user)])
+async def create_admin_brand(
+    payload: AdminBrandCreate,
+    session: AsyncSession = Depends(get_db_session),
+):
+    canonical_name = " ".join(payload.canonical_name.split()).strip()
+    if not canonical_name:
+        raise HTTPException(status_code=400, detail="canonical_name cannot be empty")
+    normalized = normalize_brand_name(canonical_name)
+    if not normalized:
+        raise HTTPException(status_code=400, detail="canonical_name produces empty normalized name")
+
+    existing = await session.scalar(
+        select(DealBrand).where(DealBrand.normalized_name == normalized[:500])
+    )
+    if existing is not None:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Another brand already uses normalized name '{normalized}'",
+        )
+
+    search_query = payload.default_outlet_search_query
+    if isinstance(search_query, str):
+        search_query = " ".join(search_query.split()).strip() or None
+    brand = DealBrand(
+        canonical_name=canonical_name[:500],
+        normalized_name=normalized[:500],
+        aliases=_clean_aliases(payload.aliases),
+        default_outlet_search_query=search_query[:1000] if search_query else None,
+    )
+    try:
+        async with session.begin_nested():
+            session.add(brand)
+            await session.flush()
+    except IntegrityError:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Another brand already uses normalized name '{normalized}'",
+        )
+    await session.commit()
+    return await get_admin_brand(str(brand.id), session)
 
 
 @router.get("", response_model=list[AdminBrandRow], dependencies=[Depends(get_current_admin_user)])
@@ -211,3 +256,17 @@ async def update_admin_brand(
     await session.commit()
     await session.refresh(brand)
     return await get_admin_brand(str(brand.id), session)
+
+
+@router.delete("/{brand_id}", dependencies=[Depends(get_current_admin_user)])
+async def delete_admin_brand(
+    brand_id: str,
+    session: AsyncSession = Depends(get_db_session),
+):
+    brand_uuid = _brand_uuid(brand_id)
+    brand = await session.get(DealBrand, brand_uuid)
+    if brand is None:
+        raise HTTPException(status_code=404, detail="Brand not found")
+    await session.delete(brand)
+    await session.commit()
+    return {"deleted": True, "id": str(brand_uuid)}

@@ -99,6 +99,14 @@ class AdminBrandDetail(AdminBrandRow):
     locations: list[AdminBrandLocationRow] = Field(default_factory=list)
 
 
+class AdminBrandCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    canonical_name: str = Field(min_length=1, max_length=500)
+    aliases: list[str] = Field(default_factory=list)
+    default_outlet_search_query: str | None = Field(default=None, max_length=1000)
+
+
 class AdminBrandUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

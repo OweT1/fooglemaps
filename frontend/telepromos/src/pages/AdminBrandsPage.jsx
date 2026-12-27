@@ -63,6 +63,14 @@ export default function AdminBrandsPage() {
   const [details, setDetails] = useState({});
   const [drafts, setDrafts] = useState({});
   const [savingId, setSavingId] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createDraft, setCreateDraft] = useState({
+    canonical_name: "",
+    aliases: "",
+    default_outlet_search_query: "",
+  });
+  const [creating, setCreating] = useState(false);
   const [notice, setNotice] = useState(null);
 
   useEffect(() => {
@@ -161,6 +169,98 @@ export default function AdminBrandsPage() {
     }
   }
 
+  async function createBrand() {
+    const canonicalName = createDraft.canonical_name.trim();
+    if (!canonicalName) {
+      setNotice("Brand name is required.");
+      return;
+    }
+    const aliases = createDraft.aliases
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const payload = {
+      canonical_name: canonicalName,
+      aliases,
+      default_outlet_search_query: createDraft.default_outlet_search_query.trim() || null,
+    };
+    setCreating(true);
+    setNotice(null);
+    try {
+      if (isDevMode) {
+        setBrands((prev) => [
+          {
+            id: `brand-${Date.now()}`,
+            ...payload,
+            deal_count: 0,
+            location_count: 0,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          },
+          ...prev,
+        ]);
+      } else {
+        const created = await apiFetch("/admin/brands", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        setBrands((prev) => [
+          {
+            ...created,
+            deal_count: 0,
+            location_count: 0,
+          },
+          ...prev,
+        ]);
+      }
+      setCreateDraft({ canonical_name: "", aliases: "", default_outlet_search_query: "" });
+      setCreateOpen(false);
+      setNotice(`Created ${canonicalName}.`);
+    } catch (e) {
+      setNotice(`Create failed: ${e.message}`);
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function deleteBrand(brand) {
+    const dealCount = brand.deal_count ?? 0;
+    const outletCount = brand.location_count ?? 0;
+    const warning = dealCount
+      ? ` Delete will unlink ${dealCount} deal${dealCount === 1 ? "" : "s"} from this brand.`
+      : "";
+    const outletWarning = outletCount
+      ? ` Cached outlets (${outletCount}) will be deleted.`
+      : "";
+    if (!window.confirm(`Delete brand "${brand.canonical_name}"?${warning}${outletWarning}`)) {
+      return;
+    }
+    setDeletingId(brand.id);
+    setNotice(null);
+    try {
+      if (!isDevMode) {
+        await apiFetch(`/admin/brands/${brand.id}`, { method: "DELETE" });
+      }
+      setBrands((prev) => prev.filter((b) => b.id !== brand.id));
+      setDetails((prev) => {
+        const next = { ...prev };
+        delete next[brand.id];
+        return next;
+      });
+      setDrafts((prev) => {
+        const next = { ...prev };
+        delete next[brand.id];
+        return next;
+      });
+      if (expandedId === brand.id) setExpandedId(null);
+      setNotice(`Deleted ${brand.canonical_name}.`);
+    } catch (e) {
+      setNotice(`Delete failed: ${e.message}`);
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
   return (
     <div className="px-3 py-3">
       <AdminTabs />
@@ -170,13 +270,25 @@ export default function AdminBrandsPage() {
             <h1 className="text-base font-bold text-content">Brands</h1>
             <p className="text-xs text-content-muted">Canonical brands created during ingestion.</p>
           </div>
-          <button
-            type="button"
-            className="rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-content-secondary"
-            onClick={() => setReloadKey((k) => k + 1)}
-          >
-            Reload
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              className="rounded-md bg-primary px-2.5 py-1.5 text-xs font-medium text-primary-on"
+              onClick={() => {
+                setCreateOpen((open) => !open);
+                setNotice(null);
+              }}
+            >
+              {createOpen ? "Cancel" : "Add brand"}
+            </button>
+            <button
+              type="button"
+              className="rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-content-secondary"
+              onClick={() => setReloadKey((k) => k + 1)}
+            >
+              Reload
+            </button>
+          </div>
         </div>
         <input
           className={inputClass}
@@ -184,6 +296,50 @@ export default function AdminBrandsPage() {
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search brand name / alias"
         />
+        {createOpen ? (
+          <div className="rounded-lg border border-border bg-card p-3">
+            <p className="mb-2 text-xs font-semibold text-content">New brand</p>
+            <div className="space-y-2">
+              <label className="block">
+                <span className="text-[11px] font-semibold text-content-secondary">Canonical name</span>
+                <input
+                  className={inputClass}
+                  value={createDraft.canonical_name}
+                  onChange={(e) =>
+                    setCreateDraft((prev) => ({ ...prev, canonical_name: e.target.value }))
+                  }
+                  placeholder="e.g. Shake Shack"
+                />
+              </label>
+              <label className="block">
+                <span className="text-[11px] font-semibold text-content-secondary">Aliases (comma-separated)</span>
+                <input
+                  className={inputClass}
+                  value={createDraft.aliases}
+                  onChange={(e) => setCreateDraft((prev) => ({ ...prev, aliases: e.target.value }))}
+                />
+              </label>
+              <label className="block">
+                <span className="text-[11px] font-semibold text-content-secondary">Default outlet search query</span>
+                <input
+                  className={inputClass}
+                  value={createDraft.default_outlet_search_query}
+                  onChange={(e) =>
+                    setCreateDraft((prev) => ({ ...prev, default_outlet_search_query: e.target.value }))
+                  }
+                />
+              </label>
+              <button
+                type="button"
+                className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-on disabled:opacity-60"
+                disabled={creating}
+                onClick={createBrand}
+              >
+                {creating ? "Creating..." : "Create brand"}
+              </button>
+            </div>
+          </div>
+        ) : null}
       </div>
 
       {notice ? (
@@ -252,6 +408,14 @@ export default function AdminBrandsPage() {
                         onClick={() => saveBrand(detail)}
                       >
                         {savingId === brand.id ? "Saving..." : "Save brand"}
+                      </button>
+                      <button
+                        type="button"
+                        className="rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-danger disabled:opacity-60"
+                        disabled={deletingId === brand.id}
+                        onClick={() => deleteBrand(brand)}
+                      >
+                        {deletingId === brand.id ? "Deleting..." : "Delete brand"}
                       </button>
                       <span className="text-[11px] text-content-muted">Renaming updates normalized name.</span>
                     </div>

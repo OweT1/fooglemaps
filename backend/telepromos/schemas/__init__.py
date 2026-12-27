@@ -1,4 +1,5 @@
 from .admin import (
+    AdminBrandCreate,
     AdminBrandDetail,
     AdminBrandLocationRow,
     AdminBrandRow,
@@ -38,6 +39,7 @@ from .extraction import ExtractedDeal, ExtractedLocation
 from .notifications import UpdateNotifications
 
 __all__ = [
+    "AdminBrandCreate",
     "AdminBrandDetail",
     "AdminBrandLocationRow",
     "AdminBrandRow",
