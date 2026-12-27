@@ -513,21 +513,21 @@ export default function AdminDealsPage() {
               </div>
 
               <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
-                <Detail label="Brand" value={deal.brand_name} />
-                <Detail label="Category" value={deal.category} />
+                <Detail label="Extracted brand" value={deal.brand_name} />
+                <Detail label="Extracted category" value={deal.category} />
                 <Detail
-                  label="Locations"
+                  label="Extracted locations"
                   value={`${deal.location_count ?? deal.locations?.length ?? 0} outlet${
                     (deal.location_count ?? deal.locations?.length ?? 0) === 1 ? "" : "s"
                   }`}
                 />
-                <Detail label="Discount" value={deal.discount_text} />
-                <Detail label="Valid from" value={formatDateTime(deal.valid_from)} />
-                <Detail label="Valid until" value={formatDateTime(deal.valid_until)} />
-                <Detail label="Description" value={deal.description} />
-                <Detail label="Terms" value={deal.terms} />
+                <Detail label="Extracted discount" value={deal.discount_text} />
+                <Detail label="Extracted valid from" value={formatDateTime(deal.valid_from)} />
+                <Detail label="Extracted valid until" value={formatDateTime(deal.valid_until)} />
+                <Detail label="Extracted description" value={deal.description} />
+                <Detail label="Extracted terms" value={deal.terms} />
                 <Detail
-                  label="Source"
+                  label="IG source"
                   value={deal.source_post_url ? "Instagram" : deal.source_post_id}
                 />
                 <Detail label="Created" value={formatDateTime(deal.created_at)} />
@@ -578,13 +578,13 @@ export default function AdminDealsPage() {
                             }))
                           }
                         >
-                          {rawJsonExpanded ? "Hide raw IG payload" : "Show raw IG payload"}
+                          {rawJsonExpanded ? "Hide IG raw payload" : "Show IG raw payload"}
                         </button>
                       ) : null}
                     </div>
                   </div>
                   <p className="mt-2 text-[11px] font-semibold uppercase tracking-wide text-content-muted">
-                    Caption sent to LLM
+                    IG caption / description (sent to LLM)
                   </p>
                   <p className="mt-1 whitespace-pre-wrap break-words text-content-secondary">
                     {llmCaption || "No stored caption for this post."}
@@ -595,14 +595,16 @@ export default function AdminDealsPage() {
                     </p>
                   ) : null}
                   <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2">
+                    <Detail label="IG shortcode" value={deal.source_post_shortcode} />
                     <Detail label="IG location" value={deal.source_post_location_name} />
                     <Detail
                       label="IG coordinates"
                       value={formatCoordinates(deal.source_post_lat, deal.source_post_lng)}
                     />
-                    <Detail label="Post time" value={formatDateTime(deal.source_post_taken_at)} />
+                    <Detail label="IG taken at" value={formatDateTime(deal.source_post_taken_at)} />
+                    <Detail label="IG ingest status" value={deal.source_post_ingest_status} />
                     <Detail
-                      label="Dedupe"
+                      label="IG dedupe"
                       value={
                         deal.source_post_dedupe_confidence || deal.source_post_dedupe_reason
                           ? `${deal.source_post_dedupe_confidence || "—"}: ${
