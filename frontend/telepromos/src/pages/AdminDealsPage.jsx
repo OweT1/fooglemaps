@@ -155,6 +155,7 @@ function fixtureAdminDeals() {
       source_post_url: props.source_post_url ?? null,
       source_post_ingest_status: props.source_post_ingest_status ?? "ingested",
       source_post_caption: props.source_post_caption ?? props.description ?? "",
+      source_post_raw_json: props.source_post_raw_json ?? null,
       source_post_taken_at: props.source_post_taken_at ?? null,
       source_post_location_name: props.source_post_location_name ?? props.venue_name ?? "",
       source_post_lat: props.source_post_lat ?? null,
@@ -223,7 +224,7 @@ export default function AdminDealsPage() {
   const [savingLocationsId, setSavingLocationsId] = useState(null);
   const [locationDraft, setLocationDraft] = useState(null);
   const [expandedLocations, setExpandedLocations] = useState({});
-  const [expandedSourceInfo, setExpandedSourceInfo] = useState({});
+  const [expandedRawJson, setExpandedRawJson] = useState({});
   const [notice, setNotice] = useState(null);
 
   useEffect(() => {
@@ -266,9 +267,7 @@ export default function AdminDealsPage() {
     const confirmMessage =
       action === "rescrape"
         ? `Queue a re-scrape of "${deal.venue_name}" from Instagram? The job updates the stored caption and post metadata only; existing deals stay unchanged until you re-extract.`
-        : action === "reingest"
-          ? `Queue a re-ingestion of "${deal.venue_name}"? The job re-scrapes Instagram and then re-extracts from the updated stored data.`
-          : `Queue a re-extraction of "${deal.venue_name}" from the stored caption and post metadata? The job replaces deal data without contacting Instagram.`;
+        : `Queue a re-extraction of "${deal.venue_name}" from the stored caption and post metadata? The job replaces deal data without contacting Instagram.`;
     if (!window.confirm(confirmMessage)) return;
     setPostAction(actionKey);
     setNotice(null);
@@ -458,7 +457,8 @@ export default function AdminDealsPage() {
               ? locations
               : locations.slice(0, LOCATIONS_PREVIEW_LIMIT);
             const sourceCaption = deal.source_post_caption || "";
-            const sourceInfoExpanded = !!expandedSourceInfo[deal.id];
+            const llmCaption = sourceCaption.slice(0, 2000);
+            const rawJsonExpanded = !!expandedRawJson[deal.id];
             const latestJob = deal.source_post_jobs?.[0] ?? null;
             return (
               <div
@@ -502,14 +502,6 @@ export default function AdminDealsPage() {
                     >
                       {postAction === `${deal.id}:reextract` ? "Queueing..." : "Re-extract from stored info"}
                     </button>
-                    <button
-                      type="button"
-                      className="rounded-md border border-border bg-surface px-2 py-1 text-[11px] font-medium text-content-secondary disabled:opacity-50"
-                      disabled={postAction || isDevMode}
-                      onClick={() => handlePostAction(deal, "reingest")}
-                    >
-                      {postAction === `${deal.id}:reingest` ? "Queueing..." : "Re-ingest from IG"}
-                    </button>
                   </>
                 ) : null}
                 <Link
@@ -521,6 +513,7 @@ export default function AdminDealsPage() {
               </div>
 
               <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                <Detail label="Brand" value={deal.brand_name} />
                 <Detail label="Category" value={deal.category} />
                 <Detail
                   label="Locations"
@@ -531,6 +524,8 @@ export default function AdminDealsPage() {
                 <Detail label="Discount" value={deal.discount_text} />
                 <Detail label="Valid from" value={formatDateTime(deal.valid_from)} />
                 <Detail label="Valid until" value={formatDateTime(deal.valid_until)} />
+                <Detail label="Description" value={deal.description} />
+                <Detail label="Terms" value={deal.terms} />
                 <Detail
                   label="Source"
                   value={deal.source_post_url ? "Instagram" : deal.source_post_id}
@@ -544,7 +539,7 @@ export default function AdminDealsPage() {
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="text-[11px] font-semibold uppercase tracking-wide text-content-muted">
-                        Stored IG info
+                        IG post / LLM input
                       </p>
                       <div className="mt-1 flex flex-wrap items-center gap-2">
                         {deal.source_post_url ? (
@@ -572,29 +567,33 @@ export default function AdminDealsPage() {
                       <Link to="/admin/ingestion" className="text-[11px] font-medium text-primary">
                         All jobs
                       </Link>
-                      {sourceCaption ? (
+                      {deal.source_post_raw_json ? (
                         <button
                           type="button"
                           className="text-[11px] font-medium text-content-secondary"
                           onClick={() =>
-                            setExpandedSourceInfo((prev) => ({
+                            setExpandedRawJson((prev) => ({
                               ...prev,
                               [deal.id]: !prev[deal.id],
                             }))
                           }
                         >
-                          {sourceInfoExpanded ? "Hide caption" : "Show full caption"}
+                          {rawJsonExpanded ? "Hide raw IG payload" : "Show raw IG payload"}
                         </button>
                       ) : null}
                     </div>
                   </div>
-                  <p
-                    className={`mt-2 whitespace-pre-wrap break-words text-content-secondary ${
-                      sourceInfoExpanded ? "" : "line-clamp-3"
-                    }`}
-                  >
-                    {sourceCaption || "No stored caption for this post."}
+                  <p className="mt-2 text-[11px] font-semibold uppercase tracking-wide text-content-muted">
+                    Caption sent to LLM
                   </p>
+                  <p className="mt-1 whitespace-pre-wrap break-words text-content-secondary">
+                    {llmCaption || "No stored caption for this post."}
+                  </p>
+                  {sourceCaption.length > 2000 ? (
+                    <p className="mt-1 text-[11px] text-content-muted">
+                      Caption truncated to 2000 characters for extraction.
+                    </p>
+                  ) : null}
                   <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2">
                     <Detail label="IG location" value={deal.source_post_location_name} />
                     <Detail
@@ -613,6 +612,11 @@ export default function AdminDealsPage() {
                       }
                     />
                   </dl>
+                  {rawJsonExpanded && deal.source_post_raw_json ? (
+                    <pre className="mt-2 max-h-64 overflow-auto rounded-md bg-card p-2 text-[11px] whitespace-pre-wrap break-words text-content-secondary">
+                      {JSON.stringify(deal.source_post_raw_json, null, 2)}
+                    </pre>
+                  ) : null}
                   {latestJob ? (
                     <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-border pt-2 text-[11px]">
                       <span className="font-semibold uppercase text-content-muted">Latest job</span>

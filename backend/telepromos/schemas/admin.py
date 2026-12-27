@@ -44,6 +44,7 @@ class AdminDealRow(BaseModel):
     source_post_url: Optional[str] = None
     source_post_ingest_status: Optional[str] = None
     source_post_caption: Optional[str] = None
+    source_post_raw_json: Optional[dict] = None
     source_post_taken_at: Optional[datetime] = None
     source_post_location_name: Optional[str] = None
     source_post_lat: Optional[float] = None

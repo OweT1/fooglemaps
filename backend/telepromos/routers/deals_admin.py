@@ -137,6 +137,7 @@ def _serialize(
         ),
         source_post_ingest_status=source_post.ingest_status if source_post else None,
         source_post_caption=source_post.caption if source_post else None,
+        source_post_raw_json=source_post.raw_json if source_post else None,
         source_post_taken_at=source_post.taken_at if source_post else None,
         source_post_location_name=source_post.location_name if source_post else None,
         source_post_lat=source_post.lat if source_post else None,
