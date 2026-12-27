@@ -208,32 +208,37 @@ async def process_ingestion_run(
             sources = list(result.scalars().all())
 
         for deal_source in sources:
-            if deal_source.media_source != "instagram":
+            source_id_str = str(deal_source.id)
+            source_username = deal_source.username
+            source_media = deal_source.media_source
+            if source_media != "instagram":
                 results.append(
                     IngestionResult(
-                        source_id=str(deal_source.id),
-                        username=deal_source.username,
-                        media_source=deal_source.media_source,
+                        source_id=source_id_str,
+                        username=source_username,
+                        media_source=source_media,
                         new_deals=0,
-                        error=f"Unsupported media source: {deal_source.media_source}",
+                        error=f"Unsupported media source: {source_media}",
                     )
                 )
                 continue
 
             try:
-                async with session.begin_nested():
-                    source_deals = await ingest_source_posts(
-                        deal_source, session, posts_limit=posts_limit
-                    )
-            except Exception as exc:
-                logger.exception(
-                    "Deal ingestion failed for source {}", deal_source.username
+                source_deals = await ingest_source_posts(
+                    deal_source, session, posts_limit=posts_limit
                 )
+            except Exception as exc:
+                logger.exception("Deal ingestion failed for source {}", source_username)
+                try:
+                    await session.rollback()
+                except Exception:
+                    logger.warning("Rollback failed after source error; session may be invalid")
+                    raise
                 results.append(
                     IngestionResult(
-                        source_id=str(deal_source.id),
-                        username=deal_source.username,
-                        media_source=deal_source.media_source,
+                        source_id=source_id_str,
+                        username=source_username,
+                        media_source=source_media,
                         new_deals=0,
                         error=_error_message(exc),
                     )
@@ -250,17 +255,33 @@ async def process_ingestion_run(
                 )
             )
 
-        await session.commit()
     except Exception as exc:
         logger.exception("Deal ingestion run {} failed", run_id)
-        await session.rollback()
-        await finish_ingestion_run(
-            session,
-            run_id,
-            results=[result.model_dump() for result in results],
-            new_deals=len(new_deals),
-            error=_error_message(exc),
-        )
+        try:
+            await session.rollback()
+        except Exception:
+            logger.warning("Rollback failed after run error; recording failure in fresh session")
+        try:
+            await finish_ingestion_run(
+                session,
+                run_id,
+                results=[result.model_dump() for result in results],
+                new_deals=len(new_deals),
+                error=_error_message(exc),
+            )
+        except Exception:
+            logger.warning("Failed to record run failure on current session, retrying with fresh session")
+            from commons.db import get_session_factory
+
+            factory = await get_session_factory()
+            async with factory() as err_session:
+                await finish_ingestion_run(
+                    err_session,
+                    run_id,
+                    results=[result.model_dump() for result in results],
+                    new_deals=len(new_deals),
+                    error=_error_message(exc),
+                )
         raise
 
     if notify and new_deals:

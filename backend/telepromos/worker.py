@@ -55,6 +55,7 @@ async def _process_one_pending_run() -> None:
             )
             return
 
+        run_id = None
         try:
             run_id = await claim_next_pending_run(session)
             if run_id is None:
@@ -73,13 +74,24 @@ async def _process_one_pending_run() -> None:
             except Exception:
                 logger.exception("Ingestion worker: run {} failed", run_id)
         finally:
+            # Unlock on a fresh session if the worker session was poisoned by a
+            # dropped DB connection during processing.
             try:
                 await session.rollback()
+                await session.scalar(
+                    select(func.pg_advisory_unlock(_INGESTION_ADVISORY_LOCK_KEY))
+                )
             except Exception:
-                pass
-            await session.scalar(
-                select(func.pg_advisory_unlock(_INGESTION_ADVISORY_LOCK_KEY))
-            )
+                logger.warning(
+                    "Ingestion worker: unlock on worker session failed, using fresh session"
+                )
+                try:
+                    async with factory() as unlock_session:
+                        await unlock_session.scalar(
+                            select(func.pg_advisory_unlock(_INGESTION_ADVISORY_LOCK_KEY))
+                        )
+                except Exception:
+                    logger.exception("Ingestion worker: failed to release advisory lock")
 
 
 async def ingestion_poller_loop() -> None:

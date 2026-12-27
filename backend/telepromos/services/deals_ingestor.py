@@ -236,55 +236,79 @@ async def ingest_source_posts(source: DealSource, session: AsyncSession, posts_l
         existing = await session.execute(
             select(DealPost).where(DealPost.shortcode == shortcode)
         )
-        if existing.scalar_one_or_none():
-            logger.debug("Skipping existing deal post: {}", shortcode)
-            continue
+        existing_post = existing.scalar_one_or_none()
+        if existing_post:
+            if existing_post.ingest_status != "pending":
+                logger.debug("Skipping existing deal post: {}", shortcode)
+                continue
+            db_post = existing_post
+            reset_extraction_state(db_post)
+            store_scraped_post_data(db_post, data)
+            logger.info("Retrying pending deal post: {}", shortcode)
+        else:
+            db_post = DealPost(
+                shortcode=shortcode,
+                source_id=source.id,
+                ingest_status="pending",
+            )
+            store_scraped_post_data(db_post, data)
+            session.add(db_post)
 
-        db_post = DealPost(
-            shortcode=shortcode,
-            source_id=source.id,
-            ingest_status="pending",
-        )
-        store_scraped_post_data(db_post, data)
-        session.add(db_post)
-        await session.flush()
+        # Release the DB connection before slow LLM extraction (Neon/poolers
+        # can drop idle connections held open across multi-minute retries).
+        await session.commit()
 
-        deal_data = {}
-        if db_post.caption:
-            deal_data = await extract_deal_from_caption(db_post.caption)
+        try:
+            deal_data = {}
+            if db_post.caption:
+                deal_data = await extract_deal_from_caption(db_post.caption)
 
-        venue_name = deal_data.get("venue_name") or db_post.location_name
-        if not venue_name:
-            logger.debug("No venue extracted for post {}, skipping deal", shortcode)
-            db_post.ingest_status = "no_deal"
-            continue
+            venue_name = deal_data.get("venue_name") or db_post.location_name
+            if not venue_name:
+                logger.debug("No venue extracted for post {}, skipping deal", shortcode)
+                db_post.ingest_status = "no_deal"
+                await session.commit()
+                continue
 
-        title = (deal_data.get("title") or venue_name)[:500]
-        created = await _create_deals_for_post(
-            session,
-            db_post=db_post,
-            deal_data=deal_data,
-            caption=db_post.caption,
-            venue_name=venue_name,
-            title=title,
-            post_lat=db_post.lat,
-            post_lng=db_post.lng,
-        )
-        if not created:
-            if db_post.ingest_status != "skipped_duplicate":
-                db_post.ingest_status = "no_location"
-                logger.debug("No resolvable location for post {}, skipping deal", shortcode)
-            continue
-        new_deals.extend(created)
-        logger.debug(
-            "Ingested {} deal row(s) for post {} by {}: venue={}",
-            len(created),
-            shortcode,
-            username,
-            venue_name,
-        )
+            title = (deal_data.get("title") or venue_name)[:500]
+            created = await _create_deals_for_post(
+                session,
+                db_post=db_post,
+                deal_data=deal_data,
+                caption=db_post.caption,
+                venue_name=venue_name,
+                title=title,
+                post_lat=db_post.lat,
+                post_lng=db_post.lng,
+            )
+            if not created:
+                if db_post.ingest_status != "skipped_duplicate":
+                    db_post.ingest_status = "no_location"
+                    logger.debug("No resolvable location for post {}, skipping deal", shortcode)
+                await session.commit()
+                continue
+            new_deals.extend(created)
+            await session.commit()
+            logger.debug(
+                "Ingested {} deal row(s) for post {} by {}: venue={}",
+                len(created),
+                shortcode,
+                username,
+                venue_name,
+            )
+        except Exception:
+            await session.rollback()
+            # Leave the post as pending so it can be retried, without poisoning
+            # the rest of the source run.
+            try:
+                db_post.ingest_status = "pending"
+                await session.commit()
+            except Exception:
+                await session.rollback()
+            raise
 
     source.last_checked_at = utc_now()
+    await session.commit()
     logger.info("Finished deal ingestion for {}: {} new deals", username, len(new_deals))
     return new_deals
 
