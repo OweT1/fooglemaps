@@ -1,3 +1,5 @@
+import json
+import re
 from uuid import UUID
 
 from sqlalchemy import or_, select
@@ -97,11 +99,31 @@ async def check_deal_duplicate(
                 ],
                 response_format={"type": "json_object"},
                 temperature=0,
-                max_tokens=300,
+                max_tokens=500,
             )
             if not resp.choices:
                 continue
-            data = parse_json_object(resp.choices[0].message.content)
+            raw = resp.choices[0].message.content
+            try:
+                data = parse_json_object(raw)
+            except ValueError:
+                # Some models occasionally truncate the JSON tail (reason/confidence).
+                # Recover the fields we need so dedupe can still make a safe decision.
+                text = (raw or "").strip()
+                dup_match = re.search(r'"duplicate"\s*:\s*(true|false)', text, re.IGNORECASE)
+                id_match = re.search(
+                    r'"matched_deal_id"\s*:\s*"([0-9a-fA-F-]{36})"',
+                    text,
+                )
+                if not dup_match:
+                    raise
+                data = {
+                    "duplicate": dup_match.group(1).lower() == "true",
+                    "matched_deal_id": id_match.group(1) if id_match else None,
+                    "confidence": "low",
+                    "reason": "recovered_from_truncated_json",
+                }
+                logger.warning("Recovered truncated dedupe JSON from {}", model)
             duplicate = data.get("duplicate") is True
             confidence = str(data.get("confidence") or "").lower() or None
             reason = str(data.get("reason") or "")
