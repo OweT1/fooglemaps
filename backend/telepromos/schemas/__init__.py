@@ -23,6 +23,7 @@ from .deal import (
 )
 from .geojson import GeoJSONFeature, GeoJSONFeatureCollection, GeoJSONGeometry
 from .ingestion import (
+    IngestionAction,
     IngestionRequest,
     IngestionResponse,
     IngestionResult,
@@ -59,6 +60,7 @@ __all__ = [
     "GeoJSONFeature",
     "GeoJSONFeatureCollection",
     "GeoJSONGeometry",
+    "IngestionAction",
     "IngestionRequest",
     "IngestionResponse",
     "IngestionResult",

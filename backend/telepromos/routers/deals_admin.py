@@ -8,17 +8,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from commons.db import get_db_session
-from commons.logger import logger
 from telepromos.helpers import build_point_wkt, utc_now
-from telepromos.models import Deal, DealBrand, DealBrandLocation, DealLocation, DealPost, DealSource
-from telepromos.schemas import AdminBrandLocationRow, AdminDealDetail, AdminDealLocationRow, AdminDealRow, AdminSourceRow, DealUpdate, IngestionRequest, IngestionRunRow
-from telepromos.services import (
-    enqueue_ingestion_run,
-    reextract_deal_post,
-    reingest_deal_post,
-    rescrape_deal_post,
-    sync_deal_sources_from_config,
-)
+from telepromos.models import Deal, DealBrand, DealBrandLocation, DealIngestionRun, DealLocation, DealPost, DealSource
+from telepromos.schemas import AdminBrandLocationRow, AdminDealDetail, AdminDealLocationRow, AdminDealRow, AdminSourceRow, DealUpdate, IngestionAction, IngestionRequest, IngestionRunRow
+from telepromos.services import enqueue_ingestion_run, sync_deal_sources_from_config
 from telepromos.telegram_auth import get_current_admin_user
 
 router = APIRouter(prefix="/api/admin/deals", tags=["admin-deals"])
@@ -74,11 +67,30 @@ async def _load_locations(session: AsyncSession, deal_ids: list[UUID]):
     return grouped
 
 
+async def _load_post_jobs(
+    session: AsyncSession, post_ids: list[UUID]
+) -> dict[UUID, list[DealIngestionRun]]:
+    unique_ids = [post_id for post_id in dict.fromkeys(post_ids) if post_id is not None]
+    if not unique_ids:
+        return {}
+    result = await session.execute(
+        select(DealIngestionRun)
+        .where(DealIngestionRun.deal_post_id.in_(unique_ids))
+        .order_by(DealIngestionRun.created_at.desc())
+    )
+    grouped: dict[UUID, list[DealIngestionRun]] = {post_id: [] for post_id in unique_ids}
+    for run in result.scalars().all():
+        if run.deal_post_id in grouped and len(grouped[run.deal_post_id]) < 5:
+            grouped[run.deal_post_id].append(run)
+    return grouped
+
+
 def _serialize(
     deal: Deal,
     source_post: DealPost | None,
     location_rows: list,
     brand_name: str | None = None,
+    post_jobs: list[DealIngestionRun] | None = None,
 ) -> AdminDealDetail:
     locations = [
         AdminDealLocationRow(
@@ -125,9 +137,18 @@ def _serialize(
         ),
         source_post_ingest_status=source_post.ingest_status if source_post else None,
         source_post_caption=source_post.caption if source_post else None,
+        source_post_taken_at=source_post.taken_at if source_post else None,
         source_post_location_name=source_post.location_name if source_post else None,
         source_post_lat=source_post.lat if source_post else None,
         source_post_lng=source_post.lng if source_post else None,
+        source_post_dedupe_reason=source_post.dedupe_reason if source_post else None,
+        source_post_dedupe_confidence=source_post.dedupe_confidence if source_post else None,
+        source_post_duplicate_of_deal_id=(
+            str(source_post.duplicate_of_deal_id)
+            if source_post and source_post.duplicate_of_deal_id
+            else None
+        ),
+        source_post_jobs=[IngestionRunRow.from_run(run) for run in (post_jobs or [])],
         created_at=deal.created_at,
         updated_at=deal.updated_at,
     )
@@ -183,8 +204,17 @@ async def list_admin_deals(
     )
     deal_rows = result.all()
     locations = await _load_locations(session, [deal.id for deal, *_ in deal_rows])
+    post_jobs = await _load_post_jobs(
+        session, [source_post.id for _, source_post, _ in deal_rows if source_post]
+    )
     return [
-        _serialize(deal, source_post, locations.get(deal.id, []), brand_name)
+        _serialize(
+            deal,
+            source_post,
+            locations.get(deal.id, []),
+            brand_name,
+            post_jobs.get(source_post.id, []) if source_post else [],
+        )
         for deal, source_post, brand_name in deal_rows
     ]
 
@@ -217,7 +247,14 @@ async def get_admin_deal(
 ):
     _, deal, source_post, brand_name = await _get_admin_deal(session, deal_id)
     locations = await _load_locations(session, [deal.id])
-    return _serialize(deal, source_post, locations.get(deal.id, []), brand_name)
+    post_jobs = await _load_post_jobs(session, [source_post.id] if source_post else [])
+    return _serialize(
+        deal,
+        source_post,
+        locations.get(deal.id, []),
+        brand_name,
+        post_jobs.get(source_post.id, []) if source_post else [],
+    )
 
 
 @router.get(
@@ -406,7 +443,14 @@ async def update_admin_deal(
     await session.commit()
     await session.refresh(deal)
     locations = await _load_locations(session, [deal.id])
-    return _serialize(deal, source_post, locations.get(deal.id, []), brand_name)
+    post_jobs = await _load_post_jobs(session, [source_post.id] if source_post else [])
+    return _serialize(
+        deal,
+        source_post,
+        locations.get(deal.id, []),
+        brand_name,
+        post_jobs.get(source_post.id, []) if source_post else [],
+    )
 
 
 @router.post("/ingest", response_model=IngestionRunRow, status_code=202, dependencies=[Depends(get_current_admin_user)])
@@ -452,92 +496,55 @@ async def _get_deal_post_for_action(deal_id: str, session: AsyncSession) -> tupl
     return deal, post
 
 
-async def _run_post_action(deal_id, post: DealPost, session: AsyncSession, action, fn, build_response):
-    shortcode = post.shortcode
-    try:
-        result = await fn(post, session)
-        response = build_response(result)
-        await session.commit()
-    except ValueError as e:
-        await session.rollback()
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        await session.rollback()
-        logger.exception("{} failed for deal {} post {}", action, deal_id, shortcode)
-        raise HTTPException(status_code=500, detail=f"{action} failed: {e!r}")
-    return response
+async def _queue_post_action_run(
+    deal_id: str, session: AsyncSession, action: str
+) -> IngestionRunRow:
+    _deal, post = await _get_deal_post_for_action(deal_id, session)
+    run = await enqueue_ingestion_run(
+        session,
+        trigger="manual",
+        action=action,
+        source_id=post.source_id,
+        deal_post_id=post.id,
+        notify=False,
+    )
+    return IngestionRunRow.from_run(run)
 
 
-@router.post("/{deal_id}/rescrape", dependencies=[Depends(get_current_admin_user)])
+@router.post(
+    "/{deal_id}/rescrape",
+    response_model=IngestionRunRow,
+    status_code=202,
+    dependencies=[Depends(get_current_admin_user)],
+)
 async def rescrape_deal_post_from_instagram(
     deal_id: str,
     session: AsyncSession = Depends(get_db_session),
 ):
-    _deal, post = await _get_deal_post_for_action(deal_id, session)
-    return await _run_post_action(
-        deal_id,
-        post,
-        session,
-        "Re-scrape",
-        rescrape_deal_post,
-        lambda refreshed: {
-            "ok": True,
-            "action": "rescrape",
-            "source_post_id": str(post.id),
-            "shortcode": post.shortcode,
-            "caption": refreshed.caption,
-            "location_name": refreshed.location_name,
-            "lat": refreshed.lat,
-            "lng": refreshed.lng,
-            "ingest_status": refreshed.ingest_status,
-        },
-    )
+    return await _queue_post_action_run(deal_id, session, IngestionAction.RESCRAPE.value)
 
 
-@router.post("/{deal_id}/reextract", dependencies=[Depends(get_current_admin_user)])
+@router.post(
+    "/{deal_id}/reextract",
+    response_model=IngestionRunRow,
+    status_code=202,
+    dependencies=[Depends(get_current_admin_user)],
+)
 async def reextract_deal_post_from_stored_data(
     deal_id: str,
     session: AsyncSession = Depends(get_db_session),
 ):
-    _deal, post = await _get_deal_post_for_action(deal_id, session)
-    return await _run_post_action(
-        deal_id,
-        post,
-        session,
-        "Re-extract",
-        reextract_deal_post,
-        lambda created: {
-            "ok": True,
-            "action": "reextract",
-            "source_post_id": str(post.id),
-            "shortcode": post.shortcode,
-            "new_deal_count": len(created),
-            "new_deal_ids": [str(d.id) for d in created],
-            "ingest_status": post.ingest_status,
-        },
-    )
+    return await _queue_post_action_run(deal_id, session, IngestionAction.REEXTRACT.value)
 
 
-@router.post("/{deal_id}/reingest", dependencies=[Depends(get_current_admin_user)])
+@router.post(
+    "/{deal_id}/reingest",
+    response_model=IngestionRunRow,
+    status_code=202,
+    dependencies=[Depends(get_current_admin_user)],
+)
 async def reingest_deal(
     deal_id: str,
     session: AsyncSession = Depends(get_db_session),
 ):
-    _deal, post = await _get_deal_post_for_action(deal_id, session)
-    return await _run_post_action(
-        deal_id,
-        post,
-        session,
-        "Re-ingest",
-        reingest_deal_post,
-        lambda created: {
-            "ok": True,
-            "action": "reingest",
-            "source_post_id": str(post.id),
-            "shortcode": post.shortcode,
-            "deleted_and_recreated": not any(str(d.id) == deal_id for d in created),
-            "new_deal_count": len(created),
-            "new_deal_ids": [str(d.id) for d in created],
-            "ingest_status": post.ingest_status,
-        },
-    )
+    return await _queue_post_action_run(deal_id, session, IngestionAction.REINGEST.value)

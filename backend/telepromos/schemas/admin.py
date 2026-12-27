@@ -3,6 +3,8 @@ from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .ingestion import IngestionRunRow
+
 
 class AdminOverview(BaseModel):
     now_utc: datetime
@@ -42,9 +44,14 @@ class AdminDealRow(BaseModel):
     source_post_url: Optional[str] = None
     source_post_ingest_status: Optional[str] = None
     source_post_caption: Optional[str] = None
+    source_post_taken_at: Optional[datetime] = None
     source_post_location_name: Optional[str] = None
     source_post_lat: Optional[float] = None
     source_post_lng: Optional[float] = None
+    source_post_dedupe_reason: Optional[str] = None
+    source_post_dedupe_confidence: Optional[str] = None
+    source_post_duplicate_of_deal_id: Optional[str] = None
+    source_post_jobs: list[IngestionRunRow] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
 
