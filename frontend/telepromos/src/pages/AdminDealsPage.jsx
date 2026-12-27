@@ -28,6 +28,22 @@ function handleOutletsBoxClick(event, canToggle, toggle) {
   toggle();
 }
 
+const ACTION_LABELS = {
+  source_ingest: "Source ingest",
+  rescrape: "Re-scrape IG",
+  reextract: "Re-extract",
+  reingest: "Re-ingest IG",
+};
+
+const JOB_STATUS_STYLES = {
+  pending: "bg-card text-content-muted",
+  running: "bg-card text-primary",
+  successful: "bg-card text-success",
+  partial: "bg-card text-content-secondary",
+  failed: "bg-card text-danger",
+  stuck: "bg-card text-danger",
+};
+
 const STATUS_FILTERS = [
   { key: "all", label: "All" },
   { key: "active", label: "Active" },
@@ -135,7 +151,15 @@ function fixtureAdminDeals() {
       valid_until: props.valid_until ?? null,
       terms: props.terms ?? "",
       source_post_id: props.source_post_id ?? null,
+      source_post_shortcode: props.source_post_shortcode ?? null,
       source_post_url: props.source_post_url ?? null,
+      source_post_ingest_status: props.source_post_ingest_status ?? "ingested",
+      source_post_caption: props.source_post_caption ?? props.description ?? "",
+      source_post_taken_at: props.source_post_taken_at ?? null,
+      source_post_location_name: props.source_post_location_name ?? props.venue_name ?? "",
+      source_post_lat: props.source_post_lat ?? null,
+      source_post_lng: props.source_post_lng ?? null,
+      source_post_jobs: [],
       created_at: props.created_at ?? null,
       updated_at: props.updated_at ?? props.created_at ?? null,
     };
@@ -199,6 +223,7 @@ export default function AdminDealsPage() {
   const [savingLocationsId, setSavingLocationsId] = useState(null);
   const [locationDraft, setLocationDraft] = useState(null);
   const [expandedLocations, setExpandedLocations] = useState({});
+  const [expandedSourceInfo, setExpandedSourceInfo] = useState({});
   const [notice, setNotice] = useState(null);
 
   useEffect(() => {
@@ -223,28 +248,38 @@ export default function AdminDealsPage() {
     };
   }, [reloadKey]);
 
+  useEffect(() => {
+    if (isDevMode) return undefined;
+    const active = deals.some((deal) =>
+      (deal.source_post_jobs || []).some(
+        (job) => job.status === "pending" || job.status === "running",
+      ),
+    );
+    if (!active) return undefined;
+    const id = setInterval(() => setReloadKey((key) => key + 1), 15000);
+    return () => clearInterval(id);
+  }, [deals]);
+
   async function handlePostAction(deal, action) {
     if (!deal.source_post_id) return;
     const actionKey = `${deal.id}:${action}`;
     const confirmMessage =
       action === "rescrape"
-        ? `Re-scrape "${deal.venue_name}" from Instagram? This updates the stored caption and post metadata only; existing deals stay unchanged until you re-extract.`
-        : `Re-extract "${deal.venue_name}" from the stored caption and post metadata? This replaces deal data without contacting Instagram.`;
+        ? `Queue a re-scrape of "${deal.venue_name}" from Instagram? The job updates the stored caption and post metadata only; existing deals stay unchanged until you re-extract.`
+        : action === "reingest"
+          ? `Queue a re-ingestion of "${deal.venue_name}"? The job re-scrapes Instagram and then re-extracts from the updated stored data.`
+          : `Queue a re-extraction of "${deal.venue_name}" from the stored caption and post metadata? The job replaces deal data without contacting Instagram.`;
     if (!window.confirm(confirmMessage)) return;
     setPostAction(actionKey);
     setNotice(null);
     try {
       const res = await apiFetch(`/admin/deals/${deal.id}/${action}`, { method: "POST" });
-      if (action === "rescrape") {
-        setNotice(
-          `Re-scraped ${res.shortcode ?? deal.venue_name}: stored caption ${res.caption ? "updated" : "not available"}. Run “Re-extract from stored info” to apply it.`,
-        );
-      } else {
-        setNotice(`Re-extracted ${deal.venue_name} from stored data: ${res.new_deal_count} deal row(s).`);
-      }
+      setNotice(
+        `${ACTION_LABELS[action]} job queued (${String(res.id).slice(0, 8)}). The ingestion worker will pick it up shortly.`,
+      );
       setReloadKey((key) => key + 1);
     } catch (e) {
-      setNotice(`${action === "rescrape" ? "Re-scrape" : "Re-extract"} failed: ${e.message}`);
+      setNotice(`${ACTION_LABELS[action]} failed: ${e.message}`);
     } finally {
       setPostAction(null);
     }
@@ -333,6 +368,8 @@ export default function AdminDealsPage() {
         deal.category,
         deal.address,
         deal.discount_text,
+        deal.source_post_caption,
+        deal.source_post_shortcode,
         ...locationText,
       ]
         .filter(Boolean)
@@ -420,6 +457,9 @@ export default function AdminDealsPage() {
             const visibleLocations = locationsExpanded
               ? locations
               : locations.slice(0, LOCATIONS_PREVIEW_LIMIT);
+            const sourceCaption = deal.source_post_caption || "";
+            const sourceInfoExpanded = !!expandedSourceInfo[deal.id];
+            const latestJob = deal.source_post_jobs?.[0] ?? null;
             return (
               <div
                 key={deal.id}
@@ -452,7 +492,7 @@ export default function AdminDealsPage() {
                       disabled={postAction || isDevMode}
                       onClick={() => handlePostAction(deal, "rescrape")}
                     >
-                      {postAction === `${deal.id}:rescrape` ? "Re-scraping..." : "Re-scrape from IG"}
+                      {postAction === `${deal.id}:rescrape` ? "Queueing..." : "Re-scrape from IG"}
                     </button>
                     <button
                       type="button"
@@ -460,7 +500,15 @@ export default function AdminDealsPage() {
                       disabled={postAction || isDevMode}
                       onClick={() => handlePostAction(deal, "reextract")}
                     >
-                      {postAction === `${deal.id}:reextract` ? "Re-extracting..." : "Re-extract from stored info"}
+                      {postAction === `${deal.id}:reextract` ? "Queueing..." : "Re-extract from stored info"}
+                    </button>
+                    <button
+                      type="button"
+                      className="rounded-md border border-border bg-surface px-2 py-1 text-[11px] font-medium text-content-secondary disabled:opacity-50"
+                      disabled={postAction || isDevMode}
+                      onClick={() => handlePostAction(deal, "reingest")}
+                    >
+                      {postAction === `${deal.id}:reingest` ? "Queueing..." : "Re-ingest from IG"}
                     </button>
                   </>
                 ) : null}
@@ -490,6 +538,101 @@ export default function AdminDealsPage() {
                 <Detail label="Created" value={formatDateTime(deal.created_at)} />
                 <Detail label="Updated" value={formatDateTime(deal.updated_at)} />
               </dl>
+
+              {deal.source_post_id ? (
+                <div className="mt-3 rounded-lg border border-border bg-surface p-3 text-xs">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-semibold uppercase tracking-wide text-content-muted">
+                        Stored IG info
+                      </p>
+                      <div className="mt-1 flex flex-wrap items-center gap-2">
+                        {deal.source_post_url ? (
+                          <a
+                            href={deal.source_post_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-[11px] font-medium text-primary"
+                          >
+                            {deal.source_post_shortcode || "Instagram post"}
+                          </a>
+                        ) : (
+                          <span className="text-[11px] text-content-muted">
+                            {deal.source_post_shortcode || "—"}
+                          </span>
+                        )}
+                        {deal.source_post_ingest_status ? (
+                          <span className="rounded-full bg-card px-2 py-0.5 text-[10px] font-semibold uppercase text-content-secondary">
+                            {deal.source_post_ingest_status}
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-3">
+                      <Link to="/admin/ingestion" className="text-[11px] font-medium text-primary">
+                        All jobs
+                      </Link>
+                      {sourceCaption ? (
+                        <button
+                          type="button"
+                          className="text-[11px] font-medium text-content-secondary"
+                          onClick={() =>
+                            setExpandedSourceInfo((prev) => ({
+                              ...prev,
+                              [deal.id]: !prev[deal.id],
+                            }))
+                          }
+                        >
+                          {sourceInfoExpanded ? "Hide caption" : "Show full caption"}
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                  <p
+                    className={`mt-2 whitespace-pre-wrap break-words text-content-secondary ${
+                      sourceInfoExpanded ? "" : "line-clamp-3"
+                    }`}
+                  >
+                    {sourceCaption || "No stored caption for this post."}
+                  </p>
+                  <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2">
+                    <Detail label="IG location" value={deal.source_post_location_name} />
+                    <Detail
+                      label="IG coordinates"
+                      value={formatCoordinates(deal.source_post_lat, deal.source_post_lng)}
+                    />
+                    <Detail label="Post time" value={formatDateTime(deal.source_post_taken_at)} />
+                    <Detail
+                      label="Dedupe"
+                      value={
+                        deal.source_post_dedupe_confidence || deal.source_post_dedupe_reason
+                          ? `${deal.source_post_dedupe_confidence || "—"}: ${
+                              deal.source_post_dedupe_reason || "no reason"
+                            }`
+                          : null
+                      }
+                    />
+                  </dl>
+                  {latestJob ? (
+                    <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-border pt-2 text-[11px]">
+                      <span className="font-semibold uppercase text-content-muted">Latest job</span>
+                      <span className="font-medium text-content-secondary">
+                        {ACTION_LABELS[latestJob.action] || latestJob.action || "Source ingest"}
+                      </span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 font-semibold uppercase ${
+                          JOB_STATUS_STYLES[latestJob.status] || JOB_STATUS_STYLES.pending
+                        }`}
+                      >
+                        {latestJob.status}
+                      </span>
+                      {latestJob.error ? (
+                        <span className="w-full break-words text-danger">{latestJob.error}</span>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
 
               <div className="mt-3 flex flex-col gap-2">
                 <div className="flex items-center justify-between gap-3">
