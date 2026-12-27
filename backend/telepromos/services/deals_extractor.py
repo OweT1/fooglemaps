@@ -128,6 +128,10 @@ def _clamp(data: dict) -> None:
                 cleaned.append({"venue_name": venue, "address": address})
     data["locations"] = cleaned
     data["applies_to_all_outlets"] = bool(data.get("applies_to_all_outlets"))
-    if not data["applies_to_all_outlets"]:
-        # keep query only when explicitly applicable; avoids accidental fan-out
-        data["outlet_search_query"] = data.get("outlet_search_query")
+    data["is_online_platform"] = bool(data.get("is_online_platform"))
+    if data["is_online_platform"]:
+        data["locations"] = []
+        data["excluded_locations"] = []
+        data["address"] = None
+        data["applies_to_all_outlets"] = False
+        data["outlet_search_query"] = None

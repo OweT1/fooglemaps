@@ -229,6 +229,13 @@ async def get_or_refresh_brand_locations(
     post_lng,
     force_refresh: bool = False,
 ) -> tuple[list[DealBrandLocation], bool]:
+    if deal_data.get("is_online_platform"):
+        logger.info(
+            "Online platform deal for '{}'; skipping physical location discovery",
+            brand.canonical_name,
+        )
+        return [], "none", True
+
     existing = await load_brand_locations(session, brand.id)
     fresh = is_brand_locations_fresh(brand, has_locations=bool(existing))
     is_all_outlets = bool(deal_data.get("applies_to_all_outlets"))
