@@ -23,11 +23,12 @@ from sqlalchemy.orm import selectinload  # noqa: E402
 
 from commons.db import get_db_session  # noqa: E402
 from commons.db.session import close_session_factory  # noqa: E402
+from commons.geocoder import SUSPICIOUS_CENTER_LAT, SUSPICIOUS_CENTER_LNG  # noqa: E402
 from commons.logger import logger  # noqa: E402
 from telepromos.models import Deal, DealLocation, DealPost  # noqa: E402
 from telepromos.services.deals_ingestor import reextract_deal_post  # noqa: E402
 
-SUSPICIOUS_CENTER = (1.2931, 103.8558)
+SUSPICIOUS_CENTER = (SUSPICIOUS_CENTER_LAT, SUSPICIOUS_CENTER_LNG)
 DEFAULT_TOLERANCE = 0.000
 
 

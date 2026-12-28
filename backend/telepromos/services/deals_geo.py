@@ -3,7 +3,12 @@ from sqlalchemy import cast, func, or_
 
 from telepromos.models import Deal, DealLocation
 from telepromos.schemas import GeoJSONFeature, GeoJSONGeometry
-from commons.geocoder import _is_suspicious_centroid
+from commons.geocoder import (
+    SUSPICIOUS_CENTER_LAT,
+    SUSPICIOUS_CENTER_LNG,
+    SUSPICIOUS_CENTER_TOLERANCE,
+    _is_suspicious_centroid,
+)
 
 DEAL_LOCATION_GEOMETRY = cast(
     DealLocation.geom,
@@ -12,8 +17,10 @@ DEAL_LOCATION_GEOMETRY = cast(
 
 DEAL_LOCATION_NOT_SUSPICIOUS_CENTROID = or_(
     DEAL_LOCATION_GEOMETRY.is_(None),
-    func.abs(geo_func.ST_Y(DEAL_LOCATION_GEOMETRY) - 1.2931) >= 0.02,
-    func.abs(geo_func.ST_X(DEAL_LOCATION_GEOMETRY) - 103.8558) >= 0.02,
+    func.abs(geo_func.ST_Y(DEAL_LOCATION_GEOMETRY) - SUSPICIOUS_CENTER_LAT)
+    >= SUSPICIOUS_CENTER_TOLERANCE,
+    func.abs(geo_func.ST_X(DEAL_LOCATION_GEOMETRY) - SUSPICIOUS_CENTER_LNG)
+    >= SUSPICIOUS_CENTER_TOLERANCE,
 )
 
 # Map feature = one location row joined to its deal.
