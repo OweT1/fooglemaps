@@ -39,6 +39,11 @@ export function isInSingapore(lat, lng) {
   return lat >= 1.13 && lat <= 1.47 && lng >= 103.6 && lng <= 104.1;
 }
 
+export function isSuspiciousCentroid(lat, lng) {
+  if (lat == null || lng == null) return false;
+  return Math.abs(lat - 1.2931) < 0.02 && Math.abs(lng - 103.8558) < 0.02;
+}
+
 export function mentionsMalaysia(deal) {
   return [deal?.address, deal?.location_address].some((value) =>
     String(value || "").toLowerCase().includes("malaysia"),
@@ -93,11 +98,16 @@ export function discountBadge(deal) {
 
 export function parseDeals(collection) {
   return (collection?.features ?? [])
-    .map((feature) => ({
-      ...feature.properties,
-      lat: feature.geometry?.coordinates?.[1] ?? null,
-      lng: feature.geometry?.coordinates?.[0] ?? null,
-    }))
+    .map((feature) => {
+      const lat = feature.geometry?.coordinates?.[1] ?? null;
+      const lng = feature.geometry?.coordinates?.[0] ?? null;
+      const suspicious = isSuspiciousCentroid(lat, lng);
+      return {
+        ...feature.properties,
+        lat: suspicious ? null : lat,
+        lng: suspicious ? null : lng,
+      };
+    })
     .filter((deal) => deal.id);
 }
 

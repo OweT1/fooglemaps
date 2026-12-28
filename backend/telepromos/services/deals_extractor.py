@@ -129,7 +129,8 @@ def _clamp(data: dict) -> None:
     data["locations"] = cleaned
     data["applies_to_all_outlets"] = bool(data.get("applies_to_all_outlets"))
     data["is_online_platform"] = bool(data.get("is_online_platform"))
-    if data["is_online_platform"]:
+    data["has_physical_locations"] = bool(data.get("has_physical_locations", True))
+    if data["is_online_platform"] or not data["has_physical_locations"]:
         data["locations"] = []
         data["excluded_locations"] = []
         data["address"] = None

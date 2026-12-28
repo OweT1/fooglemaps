@@ -17,6 +17,7 @@ Return ONLY valid JSON with these fields:
 - "applies_to_all_outlets": true when the deal clearly applies to all outlets/branches islandwide (e.g. "all outlets", "all stores islandwide"), including "all outlets except ..."; otherwise false
 - "outlet_search_query": when applies_to_all_outlets is true, a concise Google Maps place-search query to find outlets in Singapore (e.g. "Shake Shack Singapore"), otherwise null
 - "is_online_platform": true when the main advertiser is a digital app, website, or voucher platform (e.g. Snatch It, GrabFood, Deliveroo, ShopBack) offering deals across different partner merchants, or when sign-up/download/code entry happens in an app; otherwise false
+- "has_physical_locations": false when the advertised brand/offer has no physical outlets at all (e.g. online-only seller, digital service, home-based business, or app/platform deal); otherwise true
 - "discount_text": the discount as written in the caption (e.g. "Buy 1 Get 1 Free")
 - "pct_off": integer 0-100 for a straight percentage discount if stated, otherwise null (BOGO and other non-percentage offers must be null)
 - "valid_from": deal start date in ISO-8601 (YYYY-MM-DD) if stated, otherwise null
@@ -27,7 +28,7 @@ Return ONLY valid JSON with these fields:
 Rules:
 - Identify the entity actually advertising/issuing the main promotion (often the posting account or the platform named with a download/referral CTA). Use that entity as brand_name and venue_name; do not substitute partner brands or individual outlets mentioned as examples, freebies, or "also available" offers.
 - If the caption advertises one main cross-brand offer from an app/platform (e.g. "download X with code Y for free treats at partner A and B"), extract the platform's sign-up/referral/voucher offer as the single main deal, not separate deals or locations for each partner food brand.
-- When is_online_platform is true, set brand_name and venue_name to the platform name, locations and excluded_locations to [], applies_to_all_outlets to false, outlet_search_query to null, and address to null. Put partner brands, free items, and redemption notes in description/terms only; classify by the platform (usually "others"), not by the listed partner food brands.
+- When is_online_platform is true or has_physical_locations is false, set brand_name and venue_name to the advertiser/platform name, locations and excluded_locations to [], applies_to_all_outlets to false, outlet_search_query to null, and address to null. Put partner brands, free items, and redemption notes in description/terms only; classify by the advertiser (usually "others"), not by the listed partner food brands.
 - If the caption is not advertising a deal/promotion, set brand_name and venue_name to null.
 - brand_name should be the stable merchant/brand identity used across outlets (e.g. "Shake Shack"), not a specific outlet name.
 - Use "new_openings" when the caption announces a newly opened venue or grand opening, even if it is a food or skincare venue.

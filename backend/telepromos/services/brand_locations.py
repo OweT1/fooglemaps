@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from commons.geocoder import _is_suspicious_centroid, geocode_location, is_in_singapore, resolve_place, search_places_sg
+from geoalchemy2.shape import to_shape
 from commons.logger import logger
 from telepromos.helpers import (
     build_point_wkt,
@@ -31,13 +32,24 @@ def is_brand_locations_fresh(brand: DealBrand, *, has_locations: bool) -> bool:
     return fetched_at >= (utc_now() - timedelta(days=BRAND_LOCATION_TTL_DAYS))
 
 
+def _row_is_suspicious_centroid(row: DealBrandLocation) -> bool:
+    if row.geom is None:
+        return False
+    try:
+        point = to_shape(row.geom)
+        return _is_suspicious_centroid(float(point.y), float(point.x))
+    except Exception:
+        return False
+
+
 async def load_brand_locations(session: AsyncSession, brand_id) -> list[DealBrandLocation]:
     result = await session.execute(
         select(DealBrandLocation)
         .where(DealBrandLocation.brand_id == brand_id, DealBrandLocation.is_active.is_(True))
         .order_by(DealBrandLocation.created_at.asc(), DealBrandLocation.id.asc())
     )
-    return list(result.scalars().all())
+    rows = list(result.scalars().all())
+    return [row for row in rows if not _row_is_suspicious_centroid(row)]
 
 
 async def upsert_brand_locations(
@@ -103,7 +115,7 @@ async def _geocode_explicit_location(venue_name: str, loc: dict) -> dict | None:
             loc_address = geocoded_address
     if lat is None or lng is None:
         return None
-    if is_generic_sg_location(loc_address) and _is_suspicious_centroid(float(lat), float(lng)):
+    if _is_suspicious_centroid(float(lat), float(lng)):
         return None
     outlet = {
         "venue_name": loc_venue,
@@ -131,7 +143,7 @@ async def _resolve_fallback_outlet(venue_name: str, deal_data: dict, post_lat, p
                 address = place.get("address")
     if lat is None or lng is None:
         return None
-    if is_generic_sg_location(address) and _is_suspicious_centroid(float(lat), float(lng)):
+    if _is_suspicious_centroid(float(lat), float(lng)):
         return None
     outlet = {
         "venue_name": venue_name,
@@ -157,8 +169,6 @@ async def _discover_brand_outlets(
     """Return (outlets, source, allow_locationless). Attempts full brand discovery."""
     explicit = explicit_location_hints(deal_data)
     is_all_outlets = bool(deal_data.get("applies_to_all_outlets"))
-    generic_address = is_generic_sg_location(deal_data.get("address"))
-
     # Full brand discovery: always try to seed all known brand outlets (TTL controls frequency).
     # Explicit-partial deals still discover full brand locations, but deal_locations will only
     # materialize the deal's effective subset.
@@ -187,7 +197,7 @@ async def _discover_brand_outlets(
                     "place_id": place.get("place_id"),
                     "source": "google_places",
                 }
-                if is_in_singapore(outlet.get("lat"), outlet.get("lng")):
+                if is_in_singapore(outlet.get("lat"), outlet.get("lng")) and not _is_suspicious_centroid(outlet.get("lat"), outlet.get("lng")):
                     outlets.append(outlet)
             if outlets:
                 if not brand.default_outlet_search_query and deal_data.get("outlet_search_query"):
@@ -215,8 +225,7 @@ async def _discover_brand_outlets(
     if outlet:
         return [outlet], outlet.get("source") or "post", False
 
-    allow_locationless = bool(is_all_outlets or generic_address)
-    return [], "none", allow_locationless
+    return [], "none", True
 
 
 async def get_or_refresh_brand_locations(
@@ -229,9 +238,9 @@ async def get_or_refresh_brand_locations(
     post_lng,
     force_refresh: bool = False,
 ) -> tuple[list[DealBrandLocation], bool]:
-    if deal_data.get("is_online_platform"):
+    if deal_data.get("is_online_platform") or deal_data.get("has_physical_locations") is False:
         logger.info(
-            "Online platform deal for '{}'; skipping physical location discovery",
+            "Locationless brand/deal for '{}'; skipping physical location discovery",
             brand.canonical_name,
         )
         return [], "none", True

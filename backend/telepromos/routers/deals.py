@@ -12,6 +12,7 @@ from telepromos.schemas import DealDetail, DealLocationRow, DealSourceCredit, Ge
 from telepromos.services.deals_geo import (
     DEAL_FEATURE_COLUMNS,
     DEAL_LOCATION_GEOMETRY,
+    DEAL_LOCATION_NOT_SUSPICIOUS_CENTROID,
     deal_feature_from_row,
 )
 
@@ -34,7 +35,7 @@ async def list_deals(
         offset,
     )
 
-    filters = []
+    filters = [DEAL_LOCATION_NOT_SUSPICIOUS_CENTROID]
     if active_only:
         from datetime import datetime, timezone
 
@@ -63,7 +64,7 @@ async def list_deals(
     stmt = (
         select(*DEAL_FEATURE_COLUMNS)
         .outerjoin(DealLocation, DealLocation.deal_id == Deal.id)
-        .where(Deal.id.in_(deal_ids))
+        .where(Deal.id.in_(deal_ids), DEAL_LOCATION_NOT_SUSPICIOUS_CENTROID)
         .order_by(Deal.valid_until.asc().nullslast(), Deal.created_at.desc(), DealLocation.created_at.asc())
     )
 
@@ -111,7 +112,7 @@ async def get_deal(deal_id: str, session: AsyncSession = Depends(get_db_session)
             geo_func.ST_Y(DEAL_LOCATION_GEOMETRY).label("lat"),
             geo_func.ST_X(DEAL_LOCATION_GEOMETRY).label("lng"),
         )
-        .where(DealLocation.deal_id == deal.id)
+        .where(DealLocation.deal_id == deal.id, DEAL_LOCATION_NOT_SUSPICIOUS_CENTROID)
         .order_by(DealLocation.created_at.asc())
     )
     locations = [
