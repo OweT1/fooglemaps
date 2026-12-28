@@ -1,0 +1,17 @@
+{
+  "singapore_center": {
+    "lat": 1.3521,
+    "lng": 103.8198
+  },
+  "singapore_bounds": {
+    "min_lat": 1.13,
+    "max_lat": 1.47,
+    "min_lng": 103.6,
+    "max_lng": 104.1
+  },
+  "suspicious_centroid": {
+    "lat": 1.2931,
+    "lng": 103.8558,
+    "tolerance": 0.02
+  }
+}

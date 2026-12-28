@@ -18,6 +18,8 @@ class ExtractedDeal(BaseModel):
     excluded_locations: list[ExtractedLocation] = Field(default_factory=list)
     applies_to_all_outlets: bool = False
     outlet_search_query: str | None = None
+    is_online_platform: bool = False
+    has_physical_locations: bool = True
     discount_text: str | None = None
     pct_off: int | None = None
     valid_from: datetime | None = None

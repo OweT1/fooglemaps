@@ -1,12 +1,26 @@
 from geoalchemy2 import Geometry, functions as geo_func
-from sqlalchemy import cast, func
+from sqlalchemy import cast, func, or_
 
 from telepromos.models import Deal, DealLocation
 from telepromos.schemas import GeoJSONFeature, GeoJSONGeometry
+from commons.geocoder import (
+    SUSPICIOUS_CENTER_LAT,
+    SUSPICIOUS_CENTER_LNG,
+    SUSPICIOUS_CENTER_TOLERANCE,
+    _is_suspicious_centroid,
+)
 
 DEAL_LOCATION_GEOMETRY = cast(
     DealLocation.geom,
     Geometry(geometry_type="POINT", srid=4326, spatial_index=False),
+)
+
+DEAL_LOCATION_NOT_SUSPICIOUS_CENTROID = or_(
+    DEAL_LOCATION_GEOMETRY.is_(None),
+    func.abs(geo_func.ST_Y(DEAL_LOCATION_GEOMETRY) - SUSPICIOUS_CENTER_LAT)
+    >= SUSPICIOUS_CENTER_TOLERANCE,
+    func.abs(geo_func.ST_X(DEAL_LOCATION_GEOMETRY) - SUSPICIOUS_CENTER_LNG)
+    >= SUSPICIOUS_CENTER_TOLERANCE,
 )
 
 # Map feature = one location row joined to its deal.
@@ -31,7 +45,9 @@ DEAL_FEATURE_COLUMNS = (
 def deal_feature_from_row(row, extra_properties: dict | None = None) -> GeoJSONFeature:
     geometry = (
         GeoJSONGeometry(coordinates=[float(row.lng), float(row.lat)])
-        if row.lat is not None and row.lng is not None
+        if row.lat is not None
+        and row.lng is not None
+        and not _is_suspicious_centroid(float(row.lat), float(row.lng))
         else None
     )
     raw_count = getattr(row, "location_count", None)
@@ -53,6 +69,10 @@ def deal_feature_from_row(row, extra_properties: dict | None = None) -> GeoJSONF
         "valid_until": row.valid_until.isoformat() if row.valid_until else None,
         "source_post_id": str(row.source_post_id) if row.source_post_id else None,
     }
+    if geometry is None:
+        properties["address"] = row.address
+        properties["location_address"] = row.address
+        properties["location_count"] = 0
     if extra_properties:
         properties.update(extra_properties)
     return GeoJSONFeature(geometry=geometry, properties=properties)

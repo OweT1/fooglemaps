@@ -4,6 +4,7 @@ WORKDIR /app/frontend/telepromos
 COPY frontend/telepromos/package.json frontend/telepromos/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY frontend/telepromos/ ./
+COPY backend/commons/geo_config.json /app/backend/commons/geo_config.json
 RUN npm run build
 
 # ---- Stage 2: TelePromos backend + runtime ----

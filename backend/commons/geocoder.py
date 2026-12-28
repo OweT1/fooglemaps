@@ -1,22 +1,41 @@
-import httpx
+import json
+from pathlib import Path
 from typing import Optional
+
+import httpx
 
 from commons import settings
 from commons.logger import logger
 
-_SUSPICIOUS_CENTER = (1.2931, 103.8558)
+_GEO_CONFIG = json.loads((Path(__file__).resolve().parent / "geo_config.json").read_text())
+_SINGAPORE_CENTER = _GEO_CONFIG["singapore_center"]
+SINGAPORE_CENTER_LAT = float(_SINGAPORE_CENTER["lat"])
+SINGAPORE_CENTER_LNG = float(_SINGAPORE_CENTER["lng"])
+_SINGAPORE_BOUNDS = _GEO_CONFIG["singapore_bounds"]
+SINGAPORE_MIN_LAT = float(_SINGAPORE_BOUNDS["min_lat"])
+SINGAPORE_MAX_LAT = float(_SINGAPORE_BOUNDS["max_lat"])
+SINGAPORE_MIN_LNG = float(_SINGAPORE_BOUNDS["min_lng"])
+SINGAPORE_MAX_LNG = float(_SINGAPORE_BOUNDS["max_lng"])
+_SUSPICIOUS_CENTROID_CONFIG = _GEO_CONFIG["suspicious_centroid"]
+SUSPICIOUS_CENTER_LAT = float(_SUSPICIOUS_CENTROID_CONFIG["lat"])
+SUSPICIOUS_CENTER_LNG = float(_SUSPICIOUS_CENTROID_CONFIG["lng"])
+SUSPICIOUS_CENTER_TOLERANCE = float(_SUSPICIOUS_CENTROID_CONFIG["tolerance"])
+_SUSPICIOUS_CENTER = (SUSPICIOUS_CENTER_LAT, SUSPICIOUS_CENTER_LNG)
 
 
 def _is_suspicious_centroid(lat: float | None, lng: float | None) -> bool:
     if lat is None or lng is None:
         return True
-    return abs(lat - _SUSPICIOUS_CENTER[0]) < 0.02 and abs(lng - _SUSPICIOUS_CENTER[1]) < 0.02
+    return (
+        abs(lat - _SUSPICIOUS_CENTER[0]) < SUSPICIOUS_CENTER_TOLERANCE
+        and abs(lng - _SUSPICIOUS_CENTER[1]) < SUSPICIOUS_CENTER_TOLERANCE
+    )
 
 
 def is_in_singapore(lat: float | None, lng: float | None) -> bool:
     if lat is None or lng is None:
         return False
-    return 1.130 <= float(lat) <= 1.470 and 103.600 <= float(lng) <= 104.100
+    return SINGAPORE_MIN_LAT <= float(lat) <= SINGAPORE_MAX_LAT and SINGAPORE_MIN_LNG <= float(lng) <= SINGAPORE_MAX_LNG
 
 
 async def resolve_place(location_name: str) -> dict | None:
@@ -161,7 +180,7 @@ async def search_places_sg(query: str, max_results: int = 200) -> list[dict]:
     logger.info("Place search '{}' hit 60-result cap; splitting Singapore grid", query)
     seen = {r["place_id"] for r in results if r.get("place_id")}
     # Singapore bounding box.
-    queue = [(1.130, 103.600, 1.470, 104.100, 0)]
+    queue = [(SINGAPORE_MIN_LAT, SINGAPORE_MIN_LNG, SINGAPORE_MAX_LAT, SINGAPORE_MAX_LNG, 0)]
     while queue and len(results) < max_results:
         low_lat, low_lng, high_lat, high_lng, depth = queue.pop(0)
         rect = _rect(low_lat, low_lng, high_lat, high_lng)

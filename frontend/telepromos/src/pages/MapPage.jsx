@@ -1,3 +1,4 @@
+import geoConfig from "@shared-geo";
 import { Component, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { MapContainer, TileLayer, Marker, useMap } from "react-leaflet";
@@ -20,7 +21,7 @@ import {
 
 const MarkerClusterGroup =
   MarkerClusterGroupDefault.default || MarkerClusterGroupDefault;
-const SINGAPORE = [1.3521, 103.8198];
+const SINGAPORE = [geoConfig.singapore_center.lat, geoConfig.singapore_center.lng];
 
 function statusMeta(deal) {
   const status = dealStatus(deal);

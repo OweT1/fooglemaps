@@ -1,3 +1,5 @@
+import geoConfig from "@shared-geo";
+
 export const LOCATIONS_PREVIEW_LIMIT = 5;
 
 export const DEAL_CATEGORIES = [
@@ -36,7 +38,14 @@ export function isDealActive(deal) {
 
 export function isInSingapore(lat, lng) {
   if (lat == null || lng == null) return false;
-  return lat >= 1.13 && lat <= 1.47 && lng >= 103.6 && lng <= 104.1;
+  const { min_lat: minLat, max_lat: maxLat, min_lng: minLng, max_lng: maxLng } = geoConfig.singapore_bounds;
+  return lat >= minLat && lat <= maxLat && lng >= minLng && lng <= maxLng;
+}
+
+export function isSuspiciousCentroid(lat, lng) {
+  if (lat == null || lng == null) return false;
+  const { lat: centerLat, lng: centerLng } = geoConfig.suspicious_centroid;
+  return Number(lat) === centerLat && Number(lng) === centerLng;
 }
 
 export function mentionsMalaysia(deal) {
@@ -93,11 +102,16 @@ export function discountBadge(deal) {
 
 export function parseDeals(collection) {
   return (collection?.features ?? [])
-    .map((feature) => ({
-      ...feature.properties,
-      lat: feature.geometry?.coordinates?.[1] ?? null,
-      lng: feature.geometry?.coordinates?.[0] ?? null,
-    }))
+    .map((feature) => {
+      const lat = feature.geometry?.coordinates?.[1] ?? null;
+      const lng = feature.geometry?.coordinates?.[0] ?? null;
+      const suspicious = isSuspiciousCentroid(lat, lng);
+      return {
+        ...feature.properties,
+        lat: suspicious ? null : lat,
+        lng: suspicious ? null : lng,
+      };
+    })
     .filter((deal) => deal.id);
 }
 
